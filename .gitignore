@@ -8,3 +8,10 @@ coverage/
 !.env.example
 .DS_Store
 *.log
+test-results/
+playwright-report/
+.proto-ref/
+*.tsbuildinfo
+
+# Временные скриншоты для артефактов (не коммитить)
+screenshot-*.png

@@ -1,0 +1,15 @@
+title = "news-tone gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "ignore vendor/build dirs and generated test artifacts"
+paths = [
+  '''node_modules/''',
+  '''\.next/''',
+  '''dist/''',
+  '''test-results/''',
+  '''playwright-report/''',
+  '''\.proto-ref/''',
+]

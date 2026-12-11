@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["generated/**", ".proto-ref/**"],
+  "ignoreBinaries": ["go"],
+  "ignoreDependencies": ["ajv", "@typespec/http", "@typespec/openapi3", "@typespec/rest", "tsx"],
+  "workspaces": {
+    "packages/shared": {
+      "entry": ["src/index.ts", "test/**/*.test.ts"]
+    },
+    "apps/api": {
+      "entry": ["src/server.ts", "test/**/*.test.ts", "test/e2e-server.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": ["src/app/layout.tsx", "src/app/page.tsx", "next.config.ts"],
+      "project": ["src/**/*.tsx", "src/**/*.ts", "*.config.ts"]
+    },
+    ".": {
+      "entry": ["scripts/*.mjs", "e2e/**/*.ts"],
+      "project": ["scripts/*.mjs", "*.config.ts", "e2e/**/*.ts"]
+    }
+  }
+}

@@ -1,0 +1,405 @@
+openapi: 3.1.0
+info:
+  title: News Tone API
+  version: 0.0.0
+tags: []
+paths:
+  /api/analyze:
+    post:
+      operationId: Api_analyze
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeResult'
+        '400':
+          description: '400: некорректный ввод полей или формы JSON'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidInputError'
+        '413':
+          description: '413: сырое тело запроса превышает 48 000 байт'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayloadTooLargeError'
+        '415':
+          description: '415: требуется Content-Type application/json'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnsupportedMediaTypeError'
+        '500':
+          description: '500: внутренняя ошибка'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+        '502':
+          description: '502: анализ недоступен (отказ или битый ответ модели)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisUnavailableError'
+        '503':
+          description: '503: модели не настроены на сервере'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelsNotConfiguredError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/AnalyzeRequestTitleRequired'
+                - $ref: '#/components/schemas/AnalyzeRequestBodyRequired'
+  /api/health:
+    get:
+      operationId: Api_getHealth
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+components:
+  schemas:
+    AnalysisUnavailableError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - analysis_unavailable
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvalidInputIssue'
+          maxItems: 0
+      unevaluatedProperties:
+        not: {}
+      description: '502: анализ недоступен (отказ или битый ответ модели)'
+    AnalyzeRequestBodyRequired:
+      type: object
+      required:
+        - body
+      properties:
+        title:
+          type: string
+          maxLength: 400
+        body:
+          type: string
+          maxLength: 6000
+          pattern: \S
+      unevaluatedProperties:
+        not: {}
+      description: 'Запрос с обязательным текстом: хотя бы одна непробельная строка. Сырое тело ≤ 48 000 байт.'
+    AnalyzeRequestTitleRequired:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          maxLength: 400
+          pattern: \S
+        body:
+          type: string
+          maxLength: 6000
+      unevaluatedProperties:
+        not: {}
+      description: 'Запрос с обязательным заголовком: хотя бы одна непробельная строка. Сырое тело ≤ 48 000 байт.'
+    AnalyzeResult:
+      type: object
+      required:
+        - findings
+        - rejectedFindings
+        - level
+        - status
+        - classifier
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        rejectedFindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/RejectedFinding'
+        level:
+          anyOf:
+            - $ref: '#/components/schemas/Level'
+            - type: 'null'
+        status:
+          $ref: '#/components/schemas/ResultStatus'
+        classifier:
+          anyOf:
+            - $ref: '#/components/schemas/ClassifierInfo'
+            - type: 'null'
+      unevaluatedProperties:
+        not: {}
+    ClassifierInfo:
+      type: object
+      required:
+        - model
+        - fallback
+      properties:
+        model:
+          type: string
+          description: Модель классификатора, напр. jev-1.14
+        fallback:
+          type: boolean
+      unevaluatedProperties:
+        not: {}
+    Finding:
+      type: object
+      required:
+        - type
+        - source
+        - quote
+        - explanation
+      properties:
+        type:
+          $ref: '#/components/schemas/Technique'
+        source:
+          $ref: '#/components/schemas/SourceField'
+        quote:
+          type: string
+        explanation:
+          type: string
+      unevaluatedProperties:
+        not: {}
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+      unevaluatedProperties:
+        not: {}
+    InternalError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - internal_error
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvalidInputIssue'
+          maxItems: 0
+      unevaluatedProperties:
+        not: {}
+      description: '500: внутренняя ошибка'
+    InvalidInputError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_input
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvalidInputIssue'
+      unevaluatedProperties:
+        not: {}
+      description: '400: некорректный ввод полей или формы JSON'
+    InvalidInputIssue:
+      type: object
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          $ref: '#/components/schemas/IssueField'
+        code:
+          $ref: '#/components/schemas/InvalidInputIssueCode'
+        message:
+          type: string
+      unevaluatedProperties:
+        not: {}
+    InvalidInputIssueCode:
+      type: string
+      enum:
+        - required
+        - too_long
+        - invalid_type
+        - invalid_json
+        - invalid_shape
+    IssueField:
+      type: string
+      enum:
+        - title
+        - body
+        - request
+    Level:
+      type: string
+      enum:
+        - none
+        - low
+        - medium
+        - high
+    ModelsNotConfiguredError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - models_not_configured
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvalidInputIssue'
+          maxItems: 0
+      unevaluatedProperties:
+        not: {}
+      description: '503: модели не настроены на сервере'
+    PayloadTooLargeError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - payload_too_large
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayloadTooLargeIssue'
+      unevaluatedProperties:
+        not: {}
+      description: '413: сырое тело запроса превышает 48 000 байт'
+    PayloadTooLargeIssue:
+      type: object
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+          enum:
+            - request
+        code:
+          type: string
+          enum:
+            - payload_too_large
+        message:
+          type: string
+      unevaluatedProperties:
+        not: {}
+    RejectedFinding:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          enum:
+            - invalid_evidence
+      unevaluatedProperties:
+        not: {}
+    ResultStatus:
+      type: string
+      enum:
+        - rated
+        - headline-only
+        - excluded
+        - unverified
+        - missing-classifier
+    SourceField:
+      type: string
+      enum:
+        - title
+        - body
+    Technique:
+      type: string
+      enum:
+        - clickbait
+        - fear
+        - labels
+        - conspiracy
+        - false_dilemma
+        - anonymous_experts
+    UnsupportedMediaTypeError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - unsupported_media_type
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnsupportedMediaTypeIssue'
+      unevaluatedProperties:
+        not: {}
+      description: '415: требуется Content-Type application/json'
+    UnsupportedMediaTypeIssue:
+      type: object
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+          enum:
+            - request
+        code:
+          type: string
+          enum:
+            - unsupported_media_type
+        message:
+          type: string
+      unevaluatedProperties:
+        not: {}

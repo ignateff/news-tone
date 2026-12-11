@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "warn", "suspicious": "warn" },
+  "ignorePatterns": [
+    "generated",
+    "node_modules",
+    "dist",
+    ".next",
+    "test-results",
+    "playwright-report",
+    ".proto-ref"
+  ]
+}

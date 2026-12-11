@@ -1,0 +1,24 @@
+{
+  "name": "@news-tone/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "next build",
+    "typecheck": "tsc --build",
+    "dev": "next dev",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@news-tone/shared": "workspace:*",
+    "next": "16.5.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.9.3"
+  }
+}

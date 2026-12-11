@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [
+    "generated",
+    "packages/shared/rubric.json",
+    "apps/web/next-env.d.ts",
+    "pnpm-lock.yaml",
+    "node_modules",
+    "dist",
+    ".next",
+    "test-results",
+    "playwright-report",
+    ".proto-ref",
+    ".agents"
+  ]
+}

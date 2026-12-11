@@ -1,0 +1,45 @@
+{
+  "name": "news-tone",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "husky",
+    "generate": "tsp compile contract --emit @typespec/openapi3 --output-dir generated/openapi && orval --config orval.config.ts",
+    "generate:check": "node scripts/check-generated.mjs",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "knip": "knip",
+    "typecheck": "tsc --build",
+    "test:unit": "vitest run packages/shared/test",
+    "test:contract": "vitest run apps/api/test/http-contract.test.ts apps/api/test/opencode-go.test.ts",
+    "build": "pnpm --filter @news-tone/shared build && pnpm --filter @news-tone/api build && pnpm --filter @news-tone/web build",
+    "dev": "node scripts/dev.mjs",
+    "e2e": "playwright test",
+    "secrets:check": "node scripts/secrets-check.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@playwright/test": "1.66.0",
+    "@typespec/compiler": "1.19.0",
+    "@typespec/http": "1.19.0",
+    "@typespec/openapi3": "1.19.0",
+    "@typespec/rest": "0.89.0",
+    "ajv": "^8.20.0",
+    "husky": "9.1.7",
+    "knip": "6.55.0",
+    "orval": "8.53.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "tsx": "4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0",
+    "yaml": "^2.8.0"
+  },
+  "engines": {
+    "node": ">=24 <25",
+    "pnpm": ">=10 <11"
+  },
+  "packageManager": "pnpm@10.19.0"
+}

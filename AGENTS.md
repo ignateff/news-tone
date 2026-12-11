@@ -2,11 +2,23 @@
 
 Оценка подачи русскоязычных новостей: приёмы манипуляции с цитатами и уровень «желтизны». Монорепо: `apps/api` (Fastify), `apps/web` (Next.js), `packages/shared` (рубрика и проверка цитат).
 
-Проект вырос из прототипа `ignateff/proto-news-tone`; артефакты `rubric.json` и `logic.mjs` оттуда переносятся в `packages/shared`.
+Проект вырос из прототипа `ignateff/proto-news-tone`; артефакты `rubric.json` и логика `assessEvidence` оттуда перенесены в `packages/shared` (рубрика побайтно неизменна).
 
 ## Команды
 
-Скаффолд ещё не собран, команды появятся в первом вертикальном срезе.
+Требования: Node.js 24, pnpm 10.19.0.
+
+- Установка: `pnpm install --frozen-lockfile`
+- Локальный запуск (Next.js :3000 + Fastify :3001 на loopback): `pnpm dev`
+- Контракт: `pnpm generate` (TypeSpec → OpenAPI → Orval в `generated/`, не править руками), `pnpm generate:check`
+- Проверки: `pnpm lint` (oxlint), `pnpm format:check` (oxfmt), `pnpm knip`, `pnpm typecheck`
+- Тесты: `pnpm test:unit` (shared), `pnpm test:contract` (Fastify HTTP + транспортные адаптеры), `pnpm e2e` (Playwright/Chromium с детерминированными моделями)
+- Сборка: `pnpm build` (shared → api → web)
+- Секреты: `pnpm secrets:check` (gitleaks); коммиты — только scope `KB-006` (commitlint)
+- Точки входа: `contract/main.tsp`, `apps/api/src/server.ts`, `apps/api/src/app.ts` (`buildApp`), `apps/web/src/app/page.tsx`, форма — `apps/web/src/app/_components/AnalyzeForm.tsx`
+- Ключ моделей (`OPENCODE_API_KEY`, fallback `JEV_OPENCODE_API_KEY`) читает только Fastify; в браузер не попадает. Пример: `.env.example`.
+
+Границы среза: без аккаунтов, истории, квот, SQLite, резервного классификатора и продакшен-прокси (KB-007–KB-009).
 
 ## Agent skills
 

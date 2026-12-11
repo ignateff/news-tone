@@ -1,0 +1,124 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f6f6f4;
+  color: #1a1a18;
+}
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 0.5rem;
+}
+.lead {
+  color: #44443f;
+  margin: 0 0 1.5rem;
+}
+.field {
+  margin-bottom: 1.25rem;
+}
+.field label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+.field .hint {
+  font-size: 0.85rem;
+  color: #66665f;
+  margin-bottom: 0.35rem;
+}
+.field textarea {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #b9b9b2;
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+}
+.field textarea[aria-invalid="true"] {
+  border-color: #b3261e;
+}
+.field-error {
+  color: #b3261e;
+  font-size: 0.9rem;
+  margin-top: 0.3rem;
+}
+button[type="submit"] {
+  background: #1a56db;
+  color: #fff;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.7rem 1.4rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button[type="submit"]:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.alert {
+  background: #fdecea;
+  border: 1px solid #b3261e;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.result {
+  background: #fff;
+  border: 1px solid #d8d8d1;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  margin-top: 1.5rem;
+}
+.result h2 {
+  margin-top: 0;
+  font-size: 1.2rem;
+}
+.level {
+  font-size: 1.05rem;
+  margin: 0.5rem 0 1rem;
+}
+.no-level {
+  color: #55554e;
+}
+.finding {
+  border-top: 1px solid #e4e4dc;
+  padding: 0.9rem 0;
+  overflow-wrap: anywhere;
+}
+.finding:first-of-type {
+  border-top: 0;
+}
+.finding .tech {
+  font-weight: 700;
+}
+.finding .src {
+  color: #66665f;
+  font-size: 0.85rem;
+  margin-left: 0.5rem;
+}
+.finding blockquote {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background: #f6f6f4;
+  border-left: 3px solid #b9b9b2;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.finding p {
+  margin: 0.4rem 0 0;
+}
+.rejected-note {
+  color: #66665f;
+  font-size: 0.9rem;
+}
