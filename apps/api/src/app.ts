@@ -25,6 +25,7 @@ import {
   unsupportedMediaTypeErrorSchema,
 } from "./http/schemas.js";
 import { errorDto, HttpError, validateAnalyzeInput } from "./http/validate.js";
+import { registerWebProxy } from "./http/web-proxy.js";
 
 /** Reads the admission diagnostics decorated onto an app built by `buildApp`. */
 export function admissionDiagnosticsOf(app: FastifyInstance): AdmissionDiagnostics {
@@ -59,6 +60,20 @@ export interface BuildAppOptions {
   costProfile?: OperationCostProfile;
   /** Per-request cancellation source; defaults to the response-close signal. */
   cancellation?: CancellationSource;
+  /**
+   * Loopback port of the internal Next.js server. Set only by a container run:
+   * it turns Fastify into the single public entry point that also serves the
+   * website. Left undefined, the API only answers its own routes.
+   */
+  webProxyPort?: number;
+  /**
+   * Idle keep-alive timeout of the public socket, in milliseconds. Fastify's
+   * 72-second default outlives any sane stop budget: a connection whose response
+   * finishes just after the stop signal becomes idle only after the close scan,
+   * so nothing reaps it and the stop waits out the default. The container sets a
+   * bounded value so a deploy never waits that long.
+   */
+  keepAliveTimeoutMs?: number;
 }
 
 /** Internal admission diagnostics, exposed for tests and operational logging. */
@@ -148,6 +163,7 @@ export function buildApp(opts: BuildAppOptions) {
   const app = Fastify({
     logger: false,
     bodyLimit: 48_000,
+    ...(opts.keepAliveTimeoutMs === undefined ? {} : { keepAliveTimeout: opts.keepAliveTimeoutMs }),
     // Forwarded headers are resolved by Fastify's own right-to-left walk, and
     // only for hops this deployment declared as trusted proxies.
     trustProxy:
@@ -345,6 +361,12 @@ export function buildApp(opts: BuildAppOptions) {
 
   // JSON parse failures: Fastify throws 400 with FST_ERR_CTP_INVALID_JSON before handler.
   // The global error handler maps status 400 to invalid_json DTO above.
+
+  // The website branch is opt-in: the same build also runs as an API-only
+  // process in development and in the tests, where non-API paths stay 404.
+  if (opts.webProxyPort !== undefined) {
+    registerWebProxy(app, { port: opts.webProxyPort });
+  }
 
   return app;
 }

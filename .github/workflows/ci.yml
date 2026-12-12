@@ -31,6 +31,12 @@ jobs:
       - run: pnpm test:unit
       - run: pnpm test:contract
       - run: pnpm build
+      - name: Check provider diagnostics without credentials
+        run: |
+          status=0
+          message=$(env -u OPENCODE_API_KEY -u JEV_OPENCODE_API_KEY node scripts/smoke-provider.mjs 2>&1) || status=$?
+          test "$status" -eq 2
+          grep -F 'Задайте OPENCODE_API_KEY' <<< "$message"
       - run: pnpm e2e
       - name: Lint commit messages
         env:
@@ -43,3 +49,22 @@ jobs:
           fi
           pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA"
       - run: pnpm secrets:check
+
+  # Packaging gate: the image is built and exercised in real Docker on every
+  # push, so a broken Dockerfile or a leaked secret cannot reach a release tag.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.19.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint Dockerfile
+        run: pnpm lint:docker
+      - name: Build image and run container smoke tests
+        run: pnpm test:container

@@ -7,7 +7,7 @@
     "build": "next build",
     "typecheck": "tsc --build",
     "dev": "next dev",
-    "start": "next start"
+    "start": "node .next/standalone/apps/web/server.js"
   },
   "dependencies": {
     "@news-tone/shared": "workspace:*",
