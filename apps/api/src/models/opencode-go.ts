@@ -138,6 +138,31 @@ class TimeoutFailure extends Error {
   }
 }
 
+const JEV_PROBABILITY_KEYS = ["0", "1", "2", "3"] as const;
+
+/**
+ * Arrays follow the rubric length; Jev's indexed form is defined only for the
+ * four-level scale. Read it by key, regardless of wire order, without coercion.
+ */
+function readDistribution(raw: unknown, size: number): unknown[] {
+  if (Array.isArray(raw)) {
+    if (raw.length !== size) {
+      throw new ModelError("format", "unexpected classifier distribution shape");
+    }
+    return raw;
+  }
+  if (
+    raw === null ||
+    typeof raw !== "object" ||
+    size !== JEV_PROBABILITY_KEYS.length ||
+    Object.keys(raw).length !== JEV_PROBABILITY_KEYS.length ||
+    !JEV_PROBABILITY_KEYS.every((key) => Object.hasOwn(raw, key))
+  ) {
+    throw new ModelError("format", "unexpected classifier distribution shape");
+  }
+  return JEV_PROBABILITY_KEYS.map((key) => (raw as Record<string, unknown>)[key]);
+}
+
 export const FALLBACK_CLASSIFIER_PROMPT_VERSION = "fallback-classify-v1";
 
 const LEVEL_IDS = ["none", "low", "medium", "high"] as const;
@@ -373,10 +398,7 @@ strength: 1 — локальная формулировка; 2 — выраже�
         answers?: { tone?: { probabilities?: unknown; score?: unknown; confidence?: unknown } };
       }
     )?.answers?.tone;
-    const distribution = tone?.probabilities;
-    if (!Array.isArray(distribution) || distribution.length !== levels.length) {
-      throw new ModelError("format", "unexpected classifier distribution shape");
-    }
+    const distribution = readDistribution(tone?.probabilities, levels.length);
     const score = tone?.score;
     const confidence = tone?.confidence;
     if (

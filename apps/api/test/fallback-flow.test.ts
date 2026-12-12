@@ -10,6 +10,10 @@ import type { ModelAdapters } from "../src/models/index.js";
  * with a regional 403 must still produce a rated result via exactly one
  * Qwen fallback call — searched, primary-attempted and fallback calls each
  * happen once, through the real adapters over a substituted transport.
+ *
+ * Symptom Verification (KB-011): the same chain must use Jev when its 200
+ * response carries the indexed probabilities object instead of an array, so
+ * agreeing findings publish a primary level and the fallback never runs.
  */
 
 const SAMPLE = {
@@ -17,32 +21,70 @@ const SAMPLE = {
   body: "Город закрыл вход в парк на ремонт. Это провал.",
 };
 
-function transport(calls: { url: string; body: any; session: string }[]) {
+const EVIDENCE_MAX_TOKENS = 3000;
+const FALLBACK_MAX_TOKENS = 200;
+
+const FINDINGS_CONTENT = JSON.stringify({
+  genre: "news",
+  findings: [
+    {
+      type: "labels",
+      source: "body",
+      quote: "Это провал.",
+      explanation: "Оценочное замечание вместо факта.",
+      strength: 1,
+      headlineMismatch: false,
+    },
+  ],
+});
+
+/**
+ * Raw Jev response bodies. The unsorted one is written by hand because
+ * `JSON.stringify` always emits integer-like keys in ascending order, and the
+ * point of the indexed shape is that the wire order carries no meaning.
+ */
+const JEV_UNSORTED_OBJECT =
+  '{"answers":{"tone":{"score":1.7,"confidence":0.8,"probabilities":{"3":0.05,"1":0.7,"0":0.1,"2":0.15}}}}';
+const JEV_ARRAY = JSON.stringify({
+  answers: { tone: { probabilities: [0.1, 0.7, 0.15, 0.05], score: 1.7, confidence: 0.8 } },
+});
+/** Same material, but one required index is absent: not a valid distribution. */
+const JEV_MISSING_INDEX =
+  '{"answers":{"tone":{"score":1.7,"confidence":0.8,"probabilities":{"0":0.1,"1":0.7,"2":0.2}}}}';
+/** Valid distribution whose argmax (2 = medium) disagrees with findings (low). */
+const JEV_DISAGREEING_OBJECT =
+  '{"answers":{"tone":{"score":2.1,"confidence":0.8,"probabilities":{"0":0.05,"1":0.15,"2":0.7,"3":0.1}}}}';
+
+interface TransportCall {
+  url: string;
+  body: any;
+  session: string;
+}
+
+/** Jev outcome per scenario: a raw 200 body or an HTTP error. */
+type JevReply = { status: 200; raw: string } | { status: 403; errorType: string };
+
+const REGION_ERROR: JevReply = { status: 403, errorType: "RegionError" };
+
+function transport(calls: TransportCall[], jevReply: JevReply) {
   return vi.fn(async (url: any, init: any) => {
     const body = JSON.parse(init.body);
     calls.push({ url: String(url), body, session: init.headers["x-opencode-session"] });
     if (String(url).includes("systemone")) {
-      return new Response(JSON.stringify({ error: { type: "RegionError" } }), {
-        status: 403,
+      if (jevReply.status !== 200) {
+        return new Response(JSON.stringify({ error: { type: jevReply.errorType } }), {
+          status: jevReply.status,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(jevReply.raw, {
+        status: 200,
         headers: { "content-type": "application/json" },
       });
     }
-    const prompt: string = body.messages[0].content;
-    const content = prompt.includes('"genre"')
-      ? JSON.stringify({
-          genre: "news",
-          findings: [
-            {
-              type: "labels",
-              source: "body",
-              quote: "Это провал.",
-              explanation: "Оценочное замечание вместо факта.",
-              strength: 1,
-              headlineMismatch: false,
-            },
-          ],
-        })
-      : JSON.stringify({ level: "low" });
+    // Search and fallback share the Chat Completions endpoint; the local
+    // output cap sent on the wire tells the two operations apart.
+    const content = body.max_tokens === EVIDENCE_MAX_TOKENS ? FINDINGS_CONTENT : '{"level":"low"}';
     return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -50,18 +92,35 @@ function transport(calls: { url: string; body: any; session: string }[]) {
   });
 }
 
+/** Splits recorded transport calls into the paid operations they belong to. */
+function operationCalls(calls: TransportCall[]) {
+  return {
+    searches: calls.filter((c) => c.body.max_tokens === EVIDENCE_MAX_TOKENS),
+    jevAttempts: calls.filter((c) => c.url.includes("systemone")),
+    fallbacks: calls.filter((c) => c.body.max_tokens === FALLBACK_MAX_TOKENS),
+  };
+}
+
+async function analyzeWith(jevReply: JevReply) {
+  const calls: TransportCall[] = [];
+  const models = createOpenCodeGoModels({
+    apiKey: "test-key",
+    rubric,
+    fetchImpl: transport(calls, jevReply) as any,
+  });
+  const app = buildTestApp({ models });
+  try {
+    const res = await app.inject({ method: "POST", url: "/api/analyze", payload: SAMPLE });
+    return { res, calls, body: res.json() };
+  } finally {
+    await app.close();
+  }
+}
+
 describe("Symptom Verification: Jev 403 RegionError -> one fallback inside one POST", () => {
   it("returns rated low with fallback provenance and exactly three transport calls", async () => {
-    const calls: { url: string; body: any; session: string }[] = [];
-    const models = createOpenCodeGoModels({
-      apiKey: "test-key",
-      rubric,
-      fetchImpl: transport(calls) as any,
-    });
-    const app = buildTestApp({ models });
-    const res = await app.inject({ method: "POST", url: "/api/analyze", payload: SAMPLE });
+    const { res, calls, body } = await analyzeWith(REGION_ERROR);
     expect(res.statusCode).toBe(200);
-    const body = res.json();
     expect(body.findings).toEqual([
       expect.objectContaining({ type: "labels", quote: "Это провал." }),
     ]);
@@ -70,14 +129,7 @@ describe("Symptom Verification: Jev 403 RegionError -> one fallback inside one P
     expect(body.reason).toBeNull();
     expect(body.status).toBe("rated");
 
-    const searches = calls.filter((c) => c.body.messages?.[0]?.content?.includes('"genre"'));
-    const jevAttempts = calls.filter((c) => c.url.includes("systemone"));
-    const fallbacks = calls.filter(
-      (c) =>
-        c.body.messages &&
-        !c.body.messages[0].content.includes('"genre"') &&
-        c.body.model === "qwen3.8-flash",
-    );
+    const { searches, jevAttempts, fallbacks } = operationCalls(calls);
     expect(calls).toHaveLength(3);
     expect(searches).toHaveLength(1);
     expect(jevAttempts).toHaveLength(1);
@@ -85,7 +137,60 @@ describe("Symptom Verification: Jev 403 RegionError -> one fallback inside one P
     // Same normalized material for search and fallback; distinct sessions.
     expect(searches[0].body.messages[1].content).toBe(fallbacks[0].body.messages[1].content);
     expect(searches[0].session).not.toBe(fallbacks[0].session);
-    await app.close();
+  });
+});
+
+describe("Symptom Verification: agreeing Jev response keeps the primary provenance", () => {
+  it.each([
+    ["indexed object with unsorted keys", JEV_UNSORTED_OBJECT],
+    ["four-entry array", JEV_ARRAY],
+  ])("publishes low from Jev (%s) with two provider calls and no fallback", async (_name, raw) => {
+    const { res, calls, body } = await analyzeWith({ status: 200, raw });
+    expect(res.statusCode).toBe(200);
+    expect(body.status).toBe("rated");
+    expect(body.level).toBe("low");
+    expect(body.reason).toBeNull();
+    expect(body.findings).toEqual([
+      expect.objectContaining({ type: "labels", source: "body", quote: "Это провал." }),
+    ]);
+    expect(body.classifier).toEqual({ model: "jev-1.14", fallback: false });
+
+    const { searches, jevAttempts, fallbacks } = operationCalls(calls);
+    expect(calls).toHaveLength(2);
+    expect(searches).toHaveLength(1);
+    expect(jevAttempts).toHaveLength(1);
+    expect(fallbacks).toHaveLength(0);
+  });
+
+  it("keeps exactly one fallback when the Jev object lacks a required index", async () => {
+    const { res, calls, body } = await analyzeWith({ status: 200, raw: JEV_MISSING_INDEX });
+    expect(res.statusCode).toBe(200);
+    expect(body.status).toBe("rated");
+    expect(body.level).toBe("low");
+    expect(body.classifier).toEqual({ model: "qwen3.8-flash", fallback: true });
+
+    const { searches, jevAttempts, fallbacks } = operationCalls(calls);
+    expect(calls).toHaveLength(3);
+    expect(searches).toHaveLength(1);
+    expect(jevAttempts).toHaveLength(1);
+    expect(fallbacks).toHaveLength(1);
+  });
+
+  it("withholds the level on a valid disagreeing object without a fallback call", async () => {
+    const { res, calls, body } = await analyzeWith({ status: 200, raw: JEV_DISAGREEING_OBJECT });
+    expect(res.statusCode).toBe(200);
+    expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(body.reason).toBe("level-mismatch");
+    expect(body.findings).toEqual([
+      expect.objectContaining({ type: "labels", quote: "Это провал." }),
+    ]);
+
+    const { searches, jevAttempts, fallbacks } = operationCalls(calls);
+    expect(calls).toHaveLength(2);
+    expect(searches).toHaveLength(1);
+    expect(jevAttempts).toHaveLength(1);
+    expect(fallbacks).toHaveLength(0);
   });
 });
 

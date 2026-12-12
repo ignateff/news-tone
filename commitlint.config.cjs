@@ -1,7 +1,7 @@
 module.exports = {
   extends: ["@commitlint/config-conventional"],
   rules: {
-    "scope-enum": [2, "always", ["KB-006", "KB-007", "KB-008", "KB-009", "KB-010"]],
+    "scope-enum": [2, "always", ["KB-006", "KB-007", "KB-008", "KB-009", "KB-010", "KB-011"]],
     "scope-empty": [2, "never"],
   },
 };

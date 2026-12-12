@@ -26,6 +26,34 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// KB-011 symptom: a real Jev 1.14 answered 200 with the four probabilities as
+// an object keyed "0"-"3". Both shapes are the same provider-internal
+// distribution, read strictly by index on the object path.
+const JEV_ARRAY_RAW =
+  '{"answers":{"tone":{"probabilities":[0.1,0.7,0.15,0.05],"score":1.7,"confidence":0.8}}}';
+// Written by hand: `JSON.stringify` always emits integer-like keys in
+// ascending order, and the point is that the wire order carries no meaning.
+const JEV_UNSORTED_OBJECT_RAW =
+  '{"answers":{"tone":{"score":1.7,"confidence":0.8,"probabilities":{"3":0.05,"1":0.7,"0":0.1,"2":0.15}}}}';
+const JEV_SORTED_OBJECT_RAW =
+  '{"answers":{"tone":{"probabilities":{"0":0.1,"1":0.7,"2":0.15,"3":0.05},"score":1.7,"confidence":0.8}}}';
+
+/** Classifies through the real adapter over a raw Jev response body. */
+async function classifyRaw(raw: string, testRubric = rubric) {
+  const models = createOpenCodeGoModels({
+    apiKey: "k",
+    rubric: testRubric,
+    fetchImpl: async () =>
+      new Response(raw, { status: 200, headers: { "content-type": "application/json" } }),
+  });
+  return models.classify({ title: "T", body: "B" });
+}
+
+/** Classifies through the real adapter with the given `answers.tone` object. */
+async function classifyTone(tone: Record<string, unknown>, testRubric = rubric) {
+  return classifyRaw(JSON.stringify({ answers: { tone } }), testRubric);
+}
+
 describe("OpenCodeGo adapters (transport mocked)", () => {
   it("Qwen: posts to chat completions with model, reasoning_effort none, session header; parses JSON content", async () => {
     const calls: any[] = [];
@@ -229,16 +257,131 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
     }
   });
 
-  it.each([[[1, 0, 0, 0, 1]], [{ 0: 1, 1: 0, 2: 0, 3: 0 }]])(
-    "Jev: rejects probabilities outside the four-entry array shape (%j)",
+  it("Jev: an indexed probabilities object equals the array, whatever the key order", async () => {
+    const array = await classifyRaw(JEV_ARRAY_RAW);
+    const unsorted = await classifyRaw(JEV_UNSORTED_OBJECT_RAW);
+    const sorted = await classifyRaw(JEV_SORTED_OBJECT_RAW);
+    // The level is the argmax index, not the rounded score: score 1.7 and the
+    // maximum on index 1 give level 1.
+    expect(array).toEqual({
+      level: 1,
+      score: 1.7,
+      confidence: 0.8,
+      distribution: [0.1, 0.7, 0.15, 0.05],
+    });
+    expect(unsorted).toEqual(array);
+    expect(sorted).toEqual(array);
+    expect(unsorted.distribution).not.toBe(array.distribution);
+  });
+
+  it("Jev: equal maxima keep the first index in both shapes", async () => {
+    expect(
+      await classifyTone({ probabilities: [0.5, 0.5, 0, 0], score: 1, confidence: 0.5 }),
+    ).toEqual({ level: 0, score: 1, confidence: 0.5, distribution: [0.5, 0.5, 0, 0] });
+    expect(
+      await classifyTone({
+        probabilities: { 2: 0, 3: 0, 1: 0.5, 0: 0.5 },
+        score: 1,
+        confidence: 0.5,
+      }),
+    ).toEqual({ level: 0, score: 1, confidence: 0.5, distribution: [0.5, 0.5, 0, 0] });
+  });
+
+  it.each([
+    ["short array", { probabilities: [0.1, 0.9, 0], score: 1, confidence: 0.5 }],
+    ["long array", { probabilities: [0, 0, 0, 1, 0], score: 1, confidence: 0.5 }],
+    ["empty object", { probabilities: {}, score: 1, confidence: 0.5 }],
+    ["null distribution", { probabilities: null, score: 1, confidence: 0.5 }],
+    ["missing distribution", { score: 1, confidence: 0.5 }],
+    [
+      "object without a required index",
+      { probabilities: { 0: 0.1, 1: 0.7, 2: 0.2 }, score: 1, confidence: 0.5 },
+    ],
+    [
+      "object with an extra index",
+      { probabilities: { 0: 0.1, 1: 0.6, 2: 0.2, 3: 0.1, 4: 0 }, score: 1, confidence: 0.5 },
+    ],
+    [
+      "object with a substituted key name and four keys",
+      { probabilities: { 0: 0.1, "01": 0.7, 2: 0.15, 3: 0.05 }, score: 1, confidence: 0.5 },
+    ],
+  ])("Jev: rejects an unusable distribution shape (%s)", async (_name, tone) => {
+    await expect(classifyTone(tone as Record<string, unknown>)).rejects.toThrow(
+      "unexpected classifier distribution shape",
+    );
+  });
+
+  it.each([
+    ["array with a string value", { probabilities: ["0.1", 0.7, 0.15, 0.05] }],
+    ["object with a string value", { probabilities: { 0: "0.1", 1: 0.7, 2: 0.15, 3: 0.05 } }],
+    ["array out of range", { probabilities: [1.2, -0.2, 0, 0] }],
+    ["object out of range", { probabilities: { 0: 1.2, 1: -0.2, 2: 0, 3: 0 } }],
+    ["array sum beyond tolerance", { probabilities: [0.5, 0.5, 0.5, 0.5] }],
+    ["object sum beyond tolerance", { probabilities: { 0: 0.5, 1: 0.5, 2: 0.5, 3: 0.5 } }],
+  ])("Jev: rejects invalid distribution numbers (%s)", async (_name, tone) => {
+    await expect(
+      classifyTone({ ...(tone as Record<string, unknown>), score: 1, confidence: 0.5 }),
+    ).rejects.toThrow("unexpected classifier format");
+  });
+
+  it("Jev: a repeated index cannot replace a required index", async () => {
+    await expect(
+      classifyRaw(
+        '{"answers":{"tone":{"probabilities":{"0":0.1,"1":0.6,"1":0.7,"2":0.2},"score":1,"confidence":0.8}}}',
+      ),
+    ).rejects.toThrow("unexpected classifier distribution shape");
+  });
+
+  describe.each([
+    ["array", "[0.1,0.7,0.15,0.05]"],
+    ["indexed object", '{"0":0.1,"1":0.7,"2":0.15,"3":0.05}'],
+  ])("Jev with an %s", (_shape, probabilities) => {
+    // Use raw JSON for 1e309: JSON.stringify(Infinity) would emit null.
+    it.each([
+      ["missing score", '"confidence":0.8'],
+      ["string score", '"score":"1.7","confidence":0.8'],
+      ["non-finite score", '"score":1e309,"confidence":0.8'],
+      ["missing confidence", '"score":1.7'],
+      ["string confidence", '"score":1.7,"confidence":"0.8"'],
+      ["non-finite confidence", '"score":1.7,"confidence":1e309'],
+    ])("rejects %s independently of the other field", async (_name, fields) => {
+      const raw = `{"answers":{"tone":{"probabilities":${probabilities},${fields}}}}`;
+      await expect(classifyRaw(raw)).rejects.toThrow("unexpected classifier format");
+    });
+  });
+
+  it.each(["[1e309,0,0,0]", '{"0":1e309,"1":0,"2":0,"3":0}'])(
+    "Jev: rejects a non-finite probability in %s",
     async (probabilities) => {
-      const fetchImpl = vi.fn(async () =>
-        jsonResponse({ answers: { tone: { probabilities, score: 0, confidence: 1 } } }),
-      );
-      const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
-      await expect(models.classify({ title: "T", body: "B" })).rejects.toThrow();
+      const raw = `{"answers":{"tone":{"probabilities":${probabilities},"score":1,"confidence":0.5}}}`;
+      await expect(classifyRaw(raw)).rejects.toThrow("unexpected classifier format");
     },
   );
+
+  it("Jev: requires all four object indices even when the array follows a shorter rubric", async () => {
+    const shortRubric = { ...rubric, levels: rubric.levels.slice(0, 3) };
+    await expect(
+      classifyTone({ probabilities: [0.1, 0.7, 0.2], score: 1, confidence: 0.8 }, shortRubric),
+    ).resolves.toMatchObject({ level: 1, distribution: [0.1, 0.7, 0.2] });
+    await expect(
+      classifyTone(
+        { probabilities: { 0: 0.1, 1: 0.7, 2: 0.2 }, score: 1, confidence: 0.8 },
+        shortRubric,
+      ),
+    ).rejects.toThrow("unexpected classifier distribution shape");
+  });
+
+  it("Jev: rejects an array that does not hold one entry per level", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        answers: { tone: { probabilities: [1, 0, 0, 0, 1], score: 0, confidence: 1 } },
+      }),
+    );
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await expect(models.classify({ title: "T", body: "B" })).rejects.toThrow(
+      "unexpected classifier distribution shape",
+    );
+  });
 
   it("Qwen fallback: separate session/prompt, same material, parses closed-set level", async () => {
     const calls: any[] = [];

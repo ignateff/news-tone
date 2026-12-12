@@ -22,6 +22,37 @@ async function expectClickbaitFinding(page: Page) {
   await expect(finding.getByText(EXPLANATION)).toBeVisible();
 }
 
+/**
+ * KB-011: the ordinary material is classified by the real Jev adapter over the
+ * e2e server's substituted transport, which answers with the indexed
+ * probabilities object live Jev 1.14 sent. The published level must therefore
+ * carry primary provenance and render without the reserve badge.
+ *
+ * The level card is awaited first so the absence assertions below mean "not
+ * rendered" rather than "not rendered yet".
+ *
+ * @returns the analyze response, already checked for its provenance
+ */
+async function expectPrimaryJevResult(page: Page, response: Response) {
+  await expectClickbaitFinding(page);
+  await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+  await expect(page.getByText("Модель: jev-1.14")).toBeVisible();
+  // Leftover shell of the badge must not survive on a primary result.
+  await expect(page.locator(".fallback-badge")).toHaveCount(0);
+  await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[aria-label*="Резервная модель"]')).toHaveCount(0);
+
+  const received = await response;
+  expect(received.status()).toBe(200);
+  expect(await received.json()).toMatchObject({
+    status: "rated",
+    level: "medium",
+    reason: null,
+    classifier: { model: "jev-1.14", fallback: false },
+  });
+  return received;
+}
+
 // Material must stay inside the intended boundary: same-origin /api/analyze
 // only, never in browser storage, console, or page errors, and the synthetic
 // server key marker must never reach the browser at all.
@@ -92,9 +123,10 @@ test.describe("форма разбора", () => {
     await page.getByLabel("Текст новости").fill(BODY);
     const response = privacy.analyzeResponse();
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expectClickbaitFinding(page);
-    await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
-    await privacy.check(await response);
+    const received = await expectPrimaryJevResult(page, response);
+    await privacy.check(received);
+    // Visual evidence for KB-011: the primary level without a reserve badge.
+    await page.screenshot({ path: "test-results/kb-011-primary-wide.png", fullPage: true });
   });
 
   test("отказ Jev включает резерв: уровень с пометкой «Резервная модель» (wide)", async ({
@@ -222,12 +254,13 @@ test.describe("форма разбора", () => {
     await page.getByLabel("Текст новости").fill(BODY);
     const response = privacy.analyzeResponse();
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expectClickbaitFinding(page);
-    await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
-    await privacy.check(await response);
+    const received = await expectPrimaryJevResult(page, response);
+    await privacy.check(received);
 
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollWidth).toBeLessThanOrEqual(375);
+    // Visual evidence for KB-011: the same primary level at 375×667.
+    await page.screenshot({ path: "test-results/kb-011-primary-mobile.png", fullPage: true });
   });
 
   test("пустая форма показывает ошибки полей и фокус на заголовке", async ({ page }) => {

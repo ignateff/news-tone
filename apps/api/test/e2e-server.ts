@@ -1,5 +1,37 @@
+import { rubric } from "@news-tone/shared";
 import { buildApp } from "../src/app.js";
+import { createOpenCodeGoModels } from "../src/models/index.js";
 import type { ModelAdapters } from "../src/models/index.js";
+
+const JEV_SYSTEMONE_URL = "https://opencode.ai/inference/go/systemone/v1/systemone";
+
+/**
+ * KB-011: the ordinary scenario must prove that Jev itself, not a ready-made
+ * classifier result, publishes the level. The real adapter therefore runs
+ * against a substituted transport that answers the way live Jev 1.14 did: an
+ * HTTP 200 whose `probabilities` is an object keyed "0"-"3" (here with the
+ * maximum on "2", agreeing with the two verbatim findings below). The key is
+ * a synthetic marker that never leaves the server process.
+ */
+const JEV_RAW_OBJECT_REPLY =
+  '{"answers":{"tone":{"probabilities":{"3":0.1,"2":0.7,"0":0.05,"1":0.15},"score":2.1,"confidence":0.9}}}';
+
+const realJev = createOpenCodeGoModels({
+  apiKey: "e2e-synthetic-key-marker-do-not-leak",
+  rubric,
+  fetchImpl: async (url: string | URL | Request) => {
+    // Only the declared Jev endpoint is reachable: an unexpected URL fails the
+    // scenario instead of silently going to the network.
+    const target = String(url);
+    if (target !== JEV_SYSTEMONE_URL) {
+      throw new Error(`unexpected provider url (e2e): ${target}`);
+    }
+    return new Response(JEV_RAW_OBJECT_REPLY, {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  },
+});
 
 /** Deterministic fake models for Playwright e2e. Never used in the live server. */
 export const fakeModels: ModelAdapters = {
@@ -60,7 +92,7 @@ export const fakeModels: ModelAdapters = {
       ],
     };
   },
-  async classify({ title }: { title: string }) {
+  async classify({ title, body }: { title: string; body: string }) {
     // Deterministic e2e scenario markers (synthetic titles only):
     // - "Резерв (e2e)" in the title -> Jev unavailable, fallback agrees (2)
     // - "Расхождение (e2e)" in the title -> Jev valid but disagrees (3 vs 2)
@@ -78,8 +110,12 @@ export const fakeModels: ModelAdapters = {
     // Slow rewrite-path scenario: 31 s Jev in parallel with a fast search.
     if (title.endsWith(" (медленный разбор)")) {
       await new Promise((resolve) => setTimeout(resolve, 31_000));
+      return { level: 2, score: 0.5, confidence: 0.9, distribution: [0.05, 0.15, 0.7, 0.1] };
     }
-    return { level: 2, score: 0.5, confidence: 0.9, distribution: [0.05, 0.15, 0.7, 0.1] };
+    // Ordinary material with a body goes through the real Jev adapter over the
+    // substituted transport above, so the browser proves primary provenance
+    // and the absence of a fallback call rather than trusting a stub result.
+    return realJev.classify({ title, body });
   },
   async classifyFallback(input: { title: string; body: string }) {
     if (input.title.includes("Классификаторы (e2e)")) throw new Error("fallback unavailable (e2e)");
