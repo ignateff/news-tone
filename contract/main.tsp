@@ -73,12 +73,32 @@ model AnalyzeResultBase {
   rejectedFindings: RejectedFinding[];
 }
 
+@doc("Метрики основного классификатора Jev: уже вычисляются адаптером и публикуются только вместе с уровнем.")
+model JevMetrics {
+  @doc("Взвешенная оценка подачи по рубрике, от 0 до 3.")
+  @minValue(0)
+  @maxValue(3)
+  score: float64;
+
+  @doc("Вероятности четырёх уровней рубрики по порядку (none, low, medium, high). Каждое значение от 0 до 1, сумма равна 1 с допуском 0.02 — сумму JSON Schema не выражает, её проверяет адаптер.")
+  @minItems(4)
+  @maxItems(4)
+  distribution: float64[];
+
+  @doc("Уверенность классификатора в своей оценке, от 0 до 1.")
+  @minValue(0)
+  @maxValue(1)
+  confidence: float64;
+}
+
 @doc("Опубликованный уровень: классификатор и модель обязательны, причины отсутствия уровня нет.")
 model RatedAnalyzeResult extends AnalyzeResultBase {
   level: Level;
   status: "rated";
   classifier: ClassifierInfo;
   reason: null;
+  @doc("Метрики основного классификатора Jev; null при резервной оценке (fallback: true).")
+  metrics: JevMetrics | null;
 }
 
 @doc("Уровень не опубликован: уровень и классификатор отсутствуют, причина обязательна.")

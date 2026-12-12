@@ -176,6 +176,31 @@ export interface InvalidInputError {
   [key: string]: unknown;
 }
 
+/**
+ * Метрики основного классификатора Jev: уже вычисляются адаптером и публикуются только вместе с уровнем.
+ */
+export interface JevMetrics {
+  /**
+     * Взвешенная оценка подачи по рубрике, от 0 до 3.
+     * @minimum 0
+     * @maximum 3
+     */
+  score: number;
+  /**
+     * Вероятности четырёх уровней рубрики по порядку (none, low, medium, high). Каждое значение от 0 до 1, сумма равна 1 с допуском 0.02 — сумму JSON Schema не выражает, её проверяет адаптер.
+     * @minItems 4
+     * @maxItems 4
+     */
+  distribution: number[];
+  /**
+     * Уверенность классификатора в своей оценке, от 0 до 1.
+     * @minimum 0
+     * @maximum 1
+     */
+  confidence: number;
+  [key: string]: unknown;
+}
+
 export type Level = typeof Level[keyof typeof Level];
 
 
@@ -292,14 +317,16 @@ export const RatedAnalyzeResultStatus = {
 /**
  * Опубликованный уровень: классификатор и модель обязательны, причины отсутствия уровня нет.
  */
-export type RatedAnalyzeResult = AnalyzeResultBase & {
+export type RatedAnalyzeResult = AnalyzeResultBase & ({
   level: Level;
   status: RatedAnalyzeResultStatus;
   classifier: ClassifierInfo;
   /** @nullable */
   reason: null;
+  /** Метрики основного классификатора Jev; null при резервной оценке (fallback: true). */
+  metrics: JevMetrics | null;
   [key: string]: unknown;
-};
+});
 
 export type ResultStatus = typeof ResultStatus[keyof typeof ResultStatus];
 

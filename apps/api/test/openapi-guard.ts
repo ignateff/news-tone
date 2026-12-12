@@ -12,9 +12,17 @@ const rewrittenSchemas = JSON.parse(
   JSON.stringify(schemas).replaceAll("#/components/schemas/", "#/$defs/"),
 ) as Record<string, unknown>;
 
+/**
+ * TypeSpec emits `format: double` for its `float64` scalar. JSON Schema formats
+ * are annotations, not assertions, and Ajv validates them only when it knows
+ * the name, so declare both numeric formats as unconstrained rather than
+ * letting every compile log an "unknown format" warning.
+ */
+const NUMERIC_FORMAT_OPTIONS = { formats: { double: true, float: true } };
+
 export function makeValidator(rootName: string): any {
   const doc = { $id: "root", $defs: rewrittenSchemas, $ref: `#/$defs/${rootName}` };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = new Ajv2020({ strict: false, allErrors: true, ...NUMERIC_FORMAT_OPTIONS });
   return ajv.compile(doc as any);
 }
 
@@ -44,7 +52,7 @@ export function expectMatchesOperationResponse(
     const value = res.headers[name.toLowerCase()];
     if (header.required) expect(value, `${name} is required by OpenAPI`).toBeDefined();
     if (header.schema !== undefined && value !== undefined) {
-      const validate = new Ajv2020().compile(header.schema);
+      const validate = new Ajv2020(NUMERIC_FORMAT_OPTIONS).compile(header.schema);
       expect(validate(value), `${name} must match its OpenAPI schema`).toBe(true);
     }
   }

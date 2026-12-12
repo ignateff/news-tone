@@ -128,6 +128,9 @@ describe("Symptom Verification: Jev 403 RegionError -> one fallback inside one P
     expect(body.classifier).toEqual({ model: "qwen3.8-flash", fallback: true });
     expect(body.reason).toBeNull();
     expect(body.status).toBe("rated");
+    // KB-014: the reserve model reports only a level, so the metrics slot is
+    // null — the browser shows the scale without score, confidence or shares.
+    expect(body.metrics).toBeNull();
 
     const { searches, jevAttempts, fallbacks } = operationCalls(calls);
     expect(calls).toHaveLength(3);
@@ -154,6 +157,12 @@ describe("Symptom Verification: agreeing Jev response keeps the primary provenan
       expect.objectContaining({ type: "labels", source: "body", quote: "Это провал." }),
     ]);
     expect(body.classifier).toEqual({ model: "jev-1.14", fallback: false });
+    // KB-014: both provider shapes yield the same published metrics.
+    expect(body.metrics).toEqual({
+      score: 1.7,
+      confidence: 0.8,
+      distribution: [0.1, 0.7, 0.15, 0.05],
+    });
 
     const { searches, jevAttempts, fallbacks } = operationCalls(calls);
     expect(calls).toHaveLength(2);
@@ -182,6 +191,7 @@ describe("Symptom Verification: agreeing Jev response keeps the primary provenan
     expect(body.level).toBeNull();
     expect(body.classifier).toBeNull();
     expect(body.reason).toBe("level-mismatch");
+    expect(body).not.toHaveProperty("metrics");
     expect(body.findings).toEqual([
       expect.objectContaining({ type: "labels", quote: "Это провал." }),
     ]);

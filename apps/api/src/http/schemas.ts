@@ -59,17 +59,46 @@ const classifierInfoSchema = {
   properties: { model: { type: "string" }, fallback: { type: "boolean" } },
 } as const;
 
+const jevMetricsSchema = {
+  type: "object",
+  required: ["score", "distribution", "confidence"],
+  additionalProperties: false,
+  properties: {
+    score: { type: "number", minimum: 0, maximum: 3 },
+    // Per-entry [0, 1] and the sum tolerance (0.02) are enforced by the
+    // adapter and documented in the contract; JSON Schema cannot express the
+    // sum, so the mirror does not pretend to either.
+    distribution: {
+      type: "array",
+      minItems: 4,
+      maxItems: 4,
+      items: { type: "number" },
+    },
+    confidence: { type: "number", minimum: 0, maximum: 1 },
+  },
+} as const;
+
 /**
  * Two contract branches (mirrors TypeSpec/OpenAPI): a rated result always
- * carries a level, classifier provenance and `reason: null`; a withheld
- * result always carries `level: null`, `classifier: null` and a reason code.
- * Contradictory combinations are rejected by the response serializer.
+ * carries a level, classifier provenance, `reason: null` and the Jev metrics
+ * slot (an object for the primary model, null for the reserve); a withheld
+ * result always carries `level: null`, `classifier: null` and a reason code
+ * and never a metrics field. Contradictory combinations are rejected by the
+ * response serializer.
  */
 export const analyzeResponseSchema = {
   anyOf: [
     {
       type: "object",
-      required: ["findings", "rejectedFindings", "level", "status", "classifier", "reason"],
+      required: [
+        "findings",
+        "rejectedFindings",
+        "level",
+        "status",
+        "classifier",
+        "reason",
+        "metrics",
+      ],
       additionalProperties: false,
       properties: {
         findings: findingsSchema,
@@ -78,6 +107,7 @@ export const analyzeResponseSchema = {
         status: { const: "rated" },
         classifier: classifierInfoSchema,
         reason: { type: "null" },
+        metrics: { anyOf: [jevMetricsSchema, { type: "null" }] },
       },
     },
     {

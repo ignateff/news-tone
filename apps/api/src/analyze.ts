@@ -129,6 +129,7 @@ export async function analyze(
 
     let classifierLevel: number | null = null;
     let classifierInfo: PublicationInput["classifierInfo"] = null;
+    let classifierMetrics: PublicationInput["classifierMetrics"] = null;
     const cancelled = controller.signal.aborted || expired();
 
     if (cancelled) {
@@ -145,6 +146,13 @@ export async function analyze(
     if (hasBody && primary.ok) {
       classifierLevel = primary.value.level;
       classifierInfo = { model: JEV_MODEL, fallback: false };
+      // The adapter's metrics travel with the level they describe; they are
+      // published only if this level is the one that gets published.
+      classifierMetrics = {
+        score: primary.value.score,
+        distribution: primary.value.distribution,
+        confidence: primary.value.confidence,
+      };
     } else if (
       hasBody &&
       !primary.ok &&
@@ -172,6 +180,7 @@ export async function analyze(
       evidence: evidenceValue,
       classifierLevel,
       classifierInfo,
+      classifierMetrics,
     });
   } finally {
     clearTimeout(budgetTimer);

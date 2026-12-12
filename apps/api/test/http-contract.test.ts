@@ -21,6 +21,19 @@ async function runAnalyze(models: ModelAdapters) {
 const BODY =
   "Цены рухнули на один процент, и власти срочно бегите покупать запасы, сообщили чиновники.";
 
+/** The metrics fakeModels().classify reports, in rubric order. */
+const PRIMARY_METRICS = { score: 0.5, distribution: [0.05, 0.15, 0.7, 0.1], confidence: 0.9 };
+
+/**
+ * KB-014: a withheld result answers exactly as before — the metrics field is
+ * absent, not null, because the withheld contract branch forbids extra keys.
+ */
+function expectWithheldWithoutMetrics(body: any) {
+  expect(body.status).not.toBe("rated");
+  expect(body.level).toBeNull();
+  expect(body).not.toHaveProperty("metrics");
+}
+
 function fakeModels(overrides: Partial<ModelAdapters> = {}): ModelAdapters {
   return {
     findEvidence: vi.fn(async () => ({
@@ -314,6 +327,8 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.level).toBe("medium");
     expect(body.classifier).toEqual({ model: "jev-1.14", fallback: false });
     expect(body.reason).toBeNull();
+    // KB-014: the already computed Jev metrics now travel in the response.
+    expect(body.metrics).toEqual(PRIMARY_METRICS);
     expect(body.findings).toHaveLength(2);
     expect(body.findings[0]).toEqual(
       expect.objectContaining({ type: "clickbait", source: "title", quote: TITLE }),
@@ -442,6 +457,11 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.rejectedFindings).toEqual([{ reason: "invalid_evidence" }]);
     expect(body.status).toBe("rated");
     expect(body.level).toBe("low");
+    expect(body.metrics).toEqual({
+      score: 0.4,
+      distribution: [0.1, 0.8, 0.05, 0.05],
+      confidence: 0.8,
+    });
     expectMatchesOperationResponse(res, "/api/analyze", "post");
     await app.close();
   });
@@ -479,6 +499,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.reason).toBe("evidence-unverified");
     expect(body.level).toBeNull();
     expect(body.classifier).toBeNull();
+    expectWithheldWithoutMetrics(body);
     expect(models.classifyFallback).not.toHaveBeenCalled();
     expect(body.findings).toHaveLength(0);
     expect(body.rejectedFindings).toHaveLength(1);
@@ -506,6 +527,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.reason).toBe("level-mismatch");
     expect(body.level).toBeNull();
     expect(body.classifier).toBeNull();
+    expectWithheldWithoutMetrics(body);
     expect(models.classifyFallback).not.toHaveBeenCalled();
     expect(body.findings.length).toBeGreaterThan(0);
     expectMatchesOperationResponse(res, "/api/analyze", "post");
@@ -533,6 +555,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.reason).toBe("classifier-unavailable");
     expect(body.level).toBeNull();
     expect(body.classifier).toBeNull();
+    expectWithheldWithoutMetrics(body);
     expect(models.classifyFallback).toHaveBeenCalledTimes(1);
     expect(models.findEvidence).toHaveBeenCalledTimes(1);
     expect(body.findings.length).toBeGreaterThan(0);
@@ -587,6 +610,8 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.level).toBe("medium");
     expect(body.reason).toBeNull();
     expect(body.classifier).toEqual({ model: "qwen3.8-flash", fallback: true });
+    // KB-014: the reserve model reports no numbers, so the slot is null.
+    expect(body.metrics).toBeNull();
     expect(models.classifyFallback).toHaveBeenCalledTimes(1);
     expect(models.findEvidence).toHaveBeenCalledTimes(1);
     await app.close();
@@ -648,7 +673,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
       const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
       expect(body.status).toBe("excluded");
       expect(body.reason).toBe(reason);
-      expect(body.level).toBeNull();
+      expectWithheldWithoutMetrics(body);
       expect(body.classifier).toBeNull();
       expect(body.findings).toEqual([]);
       expect(models.classifyFallback).not.toHaveBeenCalled();
@@ -686,7 +711,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     });
     const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
     expect(body.reason).toBe("evidence-unavailable");
-    expect(body.level).toBeNull();
+    expectWithheldWithoutMetrics(body);
     expect(models.classifyFallback).not.toHaveBeenCalled();
     await app.close();
   });
@@ -785,6 +810,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     });
     const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
     expect(body.reason).toBe("classifier-unavailable");
+    expectWithheldWithoutMetrics(body);
     expect(body.findings).toHaveLength(1);
     expect(body.findings[0].quote).toBe(TITLE);
     await app.close();
@@ -831,6 +857,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.reason).toBe("level-mismatch");
     expect(body.level).toBeNull();
     expect(body.classifier).toBeNull();
+    expectWithheldWithoutMetrics(body);
     expect(body.findings.map((f: any) => f.quote)).toEqual([TITLE]);
     expect(body.findings).toHaveLength(1);
     expect(body.rejectedFindings).toEqual([{ reason: "invalid_evidence" }]);
@@ -905,7 +932,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     });
     const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
     expect(body.reason).toBe("level-mismatch");
-    expect(body.level).toBeNull();
+    expectWithheldWithoutMetrics(body);
     expect(body.classifier).toBeNull();
     expect(body.findings.map((f: any) => f.quote)).toEqual([TITLE]);
     expect(models.classifyFallback).not.toHaveBeenCalled();
@@ -942,11 +969,43 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         classifier: null,
         reason: "evidence-unverified",
       },
+      // KB-014: a withheld result must never carry classifier metrics.
+      {
+        ...base,
+        level: null,
+        status: "unverified",
+        classifier: null,
+        reason: "level-mismatch",
+        metrics: { score: 0.5, distribution: [0.05, 0.15, 0.7, 0.1], confidence: 0.9 },
+      },
     ];
     for (const bad of contradictions) {
       expect(rated(bad), JSON.stringify(bad)).toBe(false);
       expect(withheld(bad), JSON.stringify(bad)).toBe(false);
     }
+    // A rated result always states its metrics slot: the primary model's
+    // numbers, or null when the level came from the reserve model.
+    expect(
+      rated({
+        ...base,
+        level: "none",
+        status: "rated",
+        classifier: { model: "jev-1.14", fallback: false },
+        reason: null,
+        metrics: { score: 0.1, distribution: [0.9, 0.05, 0.03, 0.02], confidence: 0.9 },
+      }),
+    ).toBe(true);
+    expect(
+      rated({
+        ...base,
+        level: "none",
+        status: "rated",
+        classifier: { model: "qwen3.8-flash", fallback: true },
+        reason: null,
+        metrics: null,
+      }),
+    ).toBe(true);
+    // The metrics slot is mandatory: a rated body without it is not the contract.
     expect(
       rated({
         ...base,
@@ -955,7 +1014,29 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         classifier: { model: "jev-1.14", fallback: false },
         reason: null,
       }),
-    ).toBe(true);
+    ).toBe(false);
+    // Out-of-range metrics are rejected by the contract where it can express
+    // them; the per-entry [0, 1] range and the sum tolerance stay the
+    // adapter's job (JSON Schema has no sum), so those are covered by the
+    // opencode-go tests instead.
+    for (const metrics of [
+      { score: 3.5, distribution: [0.9, 0.05, 0.03, 0.02], confidence: 0.9 },
+      { score: 0.1, distribution: [0.9, 0.05], confidence: 0.9 },
+      { score: 0.1, distribution: [0.9, 0.05, 0.03, 0.02], confidence: 1.5 },
+      { score: 0.1, distribution: [0.9, 0.05, 0.03, 0.02], confidence: -0.1 },
+    ]) {
+      expect(
+        rated({
+          ...base,
+          level: "none",
+          status: "rated",
+          classifier: { model: "jev-1.14", fallback: false },
+          reason: null,
+          metrics,
+        }),
+        JSON.stringify(metrics),
+      ).toBe(false);
+    }
     expect(
       withheld({
         ...base,

@@ -41,6 +41,20 @@ function baseModels(overrides: Partial<ModelAdapters> = {}): ModelAdapters {
 }
 
 describe("analyze() fallback ordering, timeouts and cancellation", () => {
+  it("primary Jev publishes its own metrics with fallback: false", async () => {
+    const models = baseModels();
+    const out = await analyze(SAMPLE, models);
+    expect(out.status).toBe("rated");
+    expect(out.classifier).toEqual({ model: "jev-1.14", fallback: false });
+    // The adapter's numbers travel unchanged: the score is the provider's,
+    // the distribution keeps rubric order, and neither is recomputed here.
+    expect(out.metrics).toEqual({
+      score: JEV.score,
+      distribution: JEV.distribution,
+      confidence: JEV.confidence,
+    });
+  });
+
   it("Jev fails before search completes -> still exactly one fallback, same result", async () => {
     const jev = deferred<typeof JEV>();
     const search = deferred<typeof EVIDENCE>();
@@ -56,6 +70,8 @@ describe("analyze() fallback ordering, timeouts and cancellation", () => {
     const out = await pending;
     expect(out.level).toBe("low");
     expect(out.classifier).toEqual({ model: "qwen3.8-flash", fallback: true });
+    // KB-014: the reserve model reports only a level, so no numbers leak out.
+    expect(out.metrics).toBeNull();
     expect(models.classifyFallback).toHaveBeenCalledTimes(1);
     expect(models.findEvidence).toHaveBeenCalledTimes(1);
   });
@@ -86,6 +102,8 @@ describe("analyze() fallback ordering, timeouts and cancellation", () => {
     });
     const out = await analyze(SAMPLE, models);
     expect(out.reason).toBe("level-mismatch");
+    // Disagreeing metrics are not published even though Jev answered fully.
+    expect(out).not.toHaveProperty("metrics");
     expect(models.classifyFallback).not.toHaveBeenCalled();
   });
 
@@ -109,6 +127,7 @@ describe("analyze() fallback ordering, timeouts and cancellation", () => {
     const out = await analyze(SAMPLE, models, { signal: AbortSignal.abort() });
     expect(out.reason).toBe("evidence-unavailable");
     expect(out.level).toBeNull();
+    expect(out).not.toHaveProperty("metrics");
     expect(models.findEvidence).not.toHaveBeenCalled();
     expect(models.classify).not.toHaveBeenCalled();
     expect(models.classifyFallback).not.toHaveBeenCalled();
@@ -186,6 +205,11 @@ describe("analyze() fallback ordering, timeouts and cancellation", () => {
     );
     expect(outB.level).toBe("none");
     expect(outB.classifier).toEqual({ model: "jev-1.14", fallback: false });
+    expect(outB.metrics).toEqual({
+      score: 0.1,
+      distribution: [0.9, 0.05, 0.03, 0.02],
+      confidence: 0.9,
+    });
     slowJev.resolve(JEV);
     const outA = await pendingA;
     expect(outA.classifier).toEqual({ model: "jev-1.14", fallback: false });

@@ -33,6 +33,17 @@ interface PublishedFinding {
   explanation: string;
 }
 
+/**
+ * Metrics the primary classifier produced alongside its level. Callers that
+ * only have a level (the reserve classifier, the eval script) simply omit
+ * them; a rated result then still carries `metrics: null`.
+ */
+interface ClassifierMetrics {
+  score: number;
+  distribution: number[];
+  confidence: number;
+}
+
 export interface Publication {
   findings: PublishedFinding[];
   rejectedFindings: { reason: "invalid_evidence" }[];
@@ -40,6 +51,12 @@ export interface Publication {
   status: ResultStatus;
   classifier: { model: string; fallback: boolean } | null;
   reason: NoLevelReason | null;
+  /**
+   * Present only on a rated result: the primary classifier's metrics, or null
+   * when the level came from the reserve model. Withheld results must not
+   * carry the property at all (the withheld contract branch forbids it).
+   */
+  metrics?: ClassifierMetrics | null;
 }
 
 export interface EvidenceLike {
@@ -53,6 +70,12 @@ export interface PublicationInput {
   evidence: EvidenceLike | null;
   classifierLevel: number | null;
   classifierInfo: { model: string; fallback: boolean } | null;
+  /**
+   * Metrics of the classifier that supplied `classifierLevel`. Only the
+   * primary classifier has them; the reserve and every abandoned path leave
+   * this undefined, which publishes `metrics: null`.
+   */
+  classifierMetrics?: ClassifierMetrics | null;
 }
 
 const SEARCH_GENRES = ["news", "satire", "advertisement", "opinion"] as const;
@@ -98,7 +121,7 @@ export function canEvaluateBaseline(
 }
 
 export function publishResult(input: PublicationInput): Publication {
-  const { sample, evidence, classifierLevel, classifierInfo } = input;
+  const { sample, evidence, classifierLevel, classifierInfo, classifierMetrics } = input;
   const rejectedOf = (outcome: ReturnType<typeof assessEvidence>) =>
     outcome.rejected.map(() => ({ reason: "invalid_evidence" as const }));
 
@@ -204,5 +227,8 @@ export function publishResult(input: PublicationInput): Publication {
     status: "rated",
     classifier: classifierInfo,
     reason: null,
+    // Metrics describe the level that was actually published: when the level
+    // came from the reserve classifier there are none to publish.
+    metrics: classifierInfo.fallback ? null : (classifierMetrics ?? null),
   };
 }

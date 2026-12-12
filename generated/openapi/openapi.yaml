@@ -260,6 +260,36 @@ components:
         - title
         - body
         - request
+    JevMetrics:
+      type: object
+      required:
+        - score
+        - distribution
+        - confidence
+      properties:
+        score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 3
+          description: Взвешенная оценка подачи по рубрике, от 0 до 3.
+        distribution:
+          type: array
+          items:
+            type: number
+            format: double
+          minItems: 4
+          maxItems: 4
+          description: Вероятности четырёх уровней рубрики по порядку (none, low, medium, high). Каждое значение от 0 до 1, сумма равна 1 с допуском 0.02 — сумму JSON Schema не выражает, её проверяет адаптер.
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Уверенность классификатора в своей оценке, от 0 до 1.
+      unevaluatedProperties:
+        not: {}
+      description: 'Метрики основного классификатора Jev: уже вычисляются адаптером и публикуются только вместе с уровнем.'
     Level:
       type: string
       enum:
@@ -372,6 +402,7 @@ components:
         - status
         - classifier
         - reason
+        - metrics
       properties:
         level:
           $ref: '#/components/schemas/Level'
@@ -383,6 +414,11 @@ components:
           $ref: '#/components/schemas/ClassifierInfo'
         reason:
           type: 'null'
+        metrics:
+          anyOf:
+            - $ref: '#/components/schemas/JevMetrics'
+            - type: 'null'
+          description: 'Метрики основного классификатора Jev; null при резервной оценке (fallback: true).'
       unevaluatedProperties:
         not: {}
       allOf:
