@@ -66,30 +66,21 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
     expect(body.messages[1].content).toContain("страшно");
   });
 
-  it("Qwen: retries once on read timeout with same session", async () => {
-    const sessions: string[] = [];
+  it("Qwen: single attempt on read timeout (no retry — three-operation budget)", async () => {
     let attempt = 0;
-    const fetchImpl = vi.fn(async (_url: any, init: any) => {
-      sessions.push(init.headers["x-opencode-session"]);
+    const fetchImpl = vi.fn(async () => {
       attempt++;
-      if (attempt === 1) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => {
-            throw new DOMException("Deadline expired", "TimeoutError");
-          },
-        } as any;
-      }
-      return jsonResponse({
-        choices: [{ message: { content: JSON.stringify({ genre: "news", findings: [] }) } }],
-      });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new DOMException("Deadline expired", "TimeoutError");
+        },
+      } as any;
     });
     const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
-    const out = await models.findEvidence({ title: "T", body: "" });
-    expect(out.findings).toEqual([]);
-    expect(attempt).toBe(2);
-    expect(sessions[0]).toBe(sessions[1]);
+    await expect(models.findEvidence({ title: "T", body: "" })).rejects.toThrow();
+    expect(attempt).toBe(1);
   });
 
   it("Qwen: does not retry on 401", async () => {
@@ -175,6 +166,122 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
       const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
       await expect(models.classify({ title: "T", body: "B" })).rejects.toThrow();
     }
+  });
+
+  it.each([[[1, 0, 0, 0, 1]], [{ 0: 1, 1: 0, 2: 0, 3: 0 }]])(
+    "Jev: rejects probabilities outside the four-entry array shape (%j)",
+    async (probabilities) => {
+      const fetchImpl = vi.fn(async () =>
+        jsonResponse({ answers: { tone: { probabilities, score: 0, confidence: 1 } } }),
+      );
+      const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+      await expect(models.classify({ title: "T", body: "B" })).rejects.toThrow();
+    },
+  );
+
+  it("Qwen fallback: separate session/prompt, same material, parses closed-set level", async () => {
+    const calls: any[] = [];
+    const fetchImpl = vi.fn(async (url: any, init: any) => {
+      calls.push({ url: String(url), init });
+      const body = JSON.parse(init.body);
+      if (body.messages?.[0]?.content?.includes("evidence-unavailable") || calls.length === 1) {
+        // distinguish by prompt below via classifyFallback-specific marker
+      }
+      return jsonResponse({
+        choices: [{ message: { content: JSON.stringify({ level: "low" }) } }],
+      });
+    });
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    const sample = {
+      title: "Новость о парке",
+      body: "Город закрыл вход в парк на ремонт. Это провал.",
+    };
+    const out = await models.classifyFallback(sample);
+    expect(out).toEqual({ level: 1 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://opencode.ai/inference/go/openai/v1/chat/completions");
+    const body = JSON.parse(calls[0].init.body);
+    expect(body.model).toBe("qwen3.8-flash");
+    expect(body.messages[0].role).toBe("system");
+    expect(body.messages[0].content).toContain('{\"level\":\"none|low|medium|high\"}');
+    expect(body.messages[0].content).toContain("c0");
+    expect(JSON.parse(body.messages[1].content)).toEqual(sample);
+    expect(calls[0].init.headers["x-opencode-session"]).toMatch(/^ses_/);
+  });
+
+  it("Qwen fallback: distinct session from evidence search, different prompt", async () => {
+    const calls: any[] = [];
+    const fetchImpl = vi.fn(async (url: any, init: any) => {
+      calls.push({ url: String(url), init });
+      const parsed = JSON.parse(init.body);
+      if (parsed.messages[0].content.includes("genre")) {
+        return jsonResponse({
+          choices: [{ message: { content: JSON.stringify({ genre: "news", findings: [] }) } }],
+        });
+      }
+      return jsonResponse({
+        choices: [{ message: { content: JSON.stringify({ level: "none" }) } }],
+      });
+    });
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await models.findEvidence({ title: "T", body: "B" });
+    const fb = await models.classifyFallback({ title: "T", body: "B" });
+    expect(fb).toEqual({ level: 0 });
+    expect(calls).toHaveLength(2);
+    const [searchBody, fallbackBody] = calls.map((c) => JSON.parse(c.init.body));
+    expect(searchBody.messages[1].content).toBe(fallbackBody.messages[1].content);
+    expect(searchBody.messages[0].content).not.toBe(fallbackBody.messages[0].content);
+    expect(calls[0].init.headers["x-opencode-session"]).not.toBe(
+      calls[1].init.headers["x-opencode-session"],
+    );
+  });
+
+  it.each([
+    [JSON.stringify({ level: "extreme" })],
+    ["{}"],
+    ["not json"],
+    [JSON.stringify({ level: "low", extra: 1 })],
+    [JSON.stringify({ level: "LOW" })],
+    ['{"level":"high","level":"none"}'],
+    [""],
+  ])("Qwen fallback: rejects invalid level content %j (never none)", async (content) => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ choices: [{ message: { content } }] }));
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await expect(models.classifyFallback({ title: "T", body: "B" })).rejects.toThrow();
+  });
+
+  it("Qwen fallback: rejects multiple classifier choices", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        choices: [
+          { message: { content: '{"level":"none"}' } },
+          { message: { content: '{"level":"high"}' } },
+        ],
+      }),
+    );
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await expect(models.classifyFallback({ title: "T", body: "B" })).rejects.toThrow();
+  });
+
+  it("Qwen fallback: accepts fenced JSON level", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        choices: [{ message: { content: '```json\n{"level":"high"}\n```' } }],
+      }),
+    );
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await expect(models.classifyFallback({ title: "T", body: "B" })).resolves.toEqual({ level: 3 });
+  });
+
+  it("Qwen fallback: single attempt on timeout (no automatic retry)", async () => {
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls++;
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await expect(models.classifyFallback({ title: "T", body: "B" })).rejects.toThrow();
+    expect(calls).toBe(1);
   });
 
   it("Jev: does not retry (single call on timeout)", async () => {

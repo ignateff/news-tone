@@ -1,8 +1,7 @@
 import Fastify from "fastify";
-import { analyze, AnalysisUnavailableError } from "./analyze.js";
+import { analyze } from "./analyze.js";
 import type { ModelAdapters } from "./models/index.js";
 import {
-  analysisUnavailableErrorSchema,
   analyzeResponseSchema,
   healthResponseSchema,
   internalErrorSchema,
@@ -15,6 +14,33 @@ import { errorDto, HttpError, validateAnalyzeInput } from "./http/validate.js";
 
 export interface BuildAppOptions {
   models: ModelAdapters | null;
+}
+
+/**
+ * AbortSignal that fires when the unfinished response closes (client
+ * disconnect). `reply.raw` emits `close` on disconnect and after a normal
+ * send, so the listener is removed once the handler settles. An already
+ * closed/destroyed/writable-ended response yields an already-aborted signal
+ * (inject() never gets here with a live socket).
+ */
+function responseCloseSignal(
+  request: { raw: NodeJS.ReadableStream & { complete?: boolean } },
+  reply: { raw: NodeJS.WritableStream & { writableEnded?: boolean; destroyed?: boolean } },
+): { signal: AbortSignal; cleanup: () => void } {
+  const raw = reply.raw;
+  const controller = new AbortController();
+  // `request.raw.complete` only means the request body was read, not that the
+  // socket is gone; only response-side state proves a disconnect.
+  if (raw.writableEnded === true || raw.destroyed === true) {
+    controller.abort();
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onClose = () => controller.abort();
+  raw.once?.("close", onClose);
+  return {
+    signal: controller.signal,
+    cleanup: () => raw.removeListener?.("close", onClose),
+  };
 }
 
 export function buildApp(opts: BuildAppOptions) {
@@ -85,7 +111,6 @@ export function buildApp(opts: BuildAppOptions) {
           413: payloadTooLargeErrorSchema,
           415: unsupportedMediaTypeErrorSchema,
           500: internalErrorSchema,
-          502: analysisUnavailableErrorSchema,
           503: modelsNotConfiguredErrorSchema,
         },
       },
@@ -132,18 +157,20 @@ export function buildApp(opts: BuildAppOptions) {
           .send(errorDto("models_not_configured", "Модели не настроены.", []));
       }
 
+      // Model failures inside analyze() become a typed 200 without a level;
+      // only unexpected pipeline failures reach the 500 handler. Cancellation
+      // is derived from the unfinished response: on Node 24 `request.raw.signal`
+      // is undefined, but a client disconnect closes `reply.raw` before the
+      // handler sends, which aborts in-flight model operations so a disconnected
+      // client never triggers paid fallback work.
+      const disconnect = responseCloseSignal(request, reply);
+      let result;
       try {
-        const result = await analyze(sample, opts.models);
-        return reply.status(200).header("Cache-Control", "no-store").send(result);
-      } catch (e) {
-        if (e instanceof AnalysisUnavailableError) {
-          return reply
-            .status(502)
-            .header("Cache-Control", "no-store")
-            .send(errorDto("analysis_unavailable", "Анализ недоступен.", []));
-        }
-        throw e;
+        result = await analyze(sample, opts.models, { signal: disconnect.signal });
+      } finally {
+        disconnect.cleanup();
       }
+      return reply.status(200).header("Cache-Control", "no-store").send(result);
     },
   );
 

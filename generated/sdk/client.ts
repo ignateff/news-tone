@@ -4,51 +4,6 @@
  * News Tone API
  * OpenAPI spec version: 0.0.0
  */
-export type AnalysisUnavailableErrorCode = typeof AnalysisUnavailableErrorCode[keyof typeof AnalysisUnavailableErrorCode];
-
-
-export const AnalysisUnavailableErrorCode = {
-  analysis_unavailable: 'analysis_unavailable',
-} as const;
-
-export type IssueField = typeof IssueField[keyof typeof IssueField];
-
-
-export const IssueField = {
-  title: 'title',
-  body: 'body',
-  request: 'request',
-} as const;
-
-export type InvalidInputIssueCode = typeof InvalidInputIssueCode[keyof typeof InvalidInputIssueCode];
-
-
-export const InvalidInputIssueCode = {
-  required: 'required',
-  too_long: 'too_long',
-  invalid_type: 'invalid_type',
-  invalid_json: 'invalid_json',
-  invalid_shape: 'invalid_shape',
-} as const;
-
-export interface InvalidInputIssue {
-  field: IssueField;
-  code: InvalidInputIssueCode;
-  message: string;
-  [key: string]: unknown;
-}
-
-/**
- * 502: анализ недоступен (отказ или битый ответ модели)
- */
-export interface AnalysisUnavailableError {
-  code: AnalysisUnavailableErrorCode;
-  message: string;
-  /** @maxItems 0 */
-  issues: InvalidInputIssue[];
-  [key: string]: unknown;
-}
-
 /**
  * Запрос с обязательным текстом: хотя бы одна непробельная строка. Сырое тело ≤ 48 000 байт.
  */
@@ -117,40 +72,15 @@ export interface RejectedFinding {
   [key: string]: unknown;
 }
 
-export type Level = typeof Level[keyof typeof Level];
-
-
-export const Level = {
-  none: 'none',
-  low: 'low',
-  medium: 'medium',
-  high: 'high',
-} as const;
-
-export type ResultStatus = typeof ResultStatus[keyof typeof ResultStatus];
-
-
-export const ResultStatus = {
-  rated: 'rated',
-  'headline-only': 'headline-only',
-  excluded: 'excluded',
-  unverified: 'unverified',
-  'missing-classifier': 'missing-classifier',
-} as const;
+export interface AnalyzeResultBase {
+  findings: Finding[];
+  rejectedFindings: RejectedFinding[];
+}
 
 export interface ClassifierInfo {
   /** Модель классификатора, напр. jev-1.14 */
   model: string;
   fallback: boolean;
-  [key: string]: unknown;
-}
-
-export interface AnalyzeResult {
-  findings: Finding[];
-  rejectedFindings: RejectedFinding[];
-  level: Level | null;
-  status: ResultStatus;
-  classifier: ClassifierInfo | null;
   [key: string]: unknown;
 }
 
@@ -172,6 +102,33 @@ export type InternalErrorCode = typeof InternalErrorCode[keyof typeof InternalEr
 export const InternalErrorCode = {
   internal_error: 'internal_error',
 } as const;
+
+export type IssueField = typeof IssueField[keyof typeof IssueField];
+
+
+export const IssueField = {
+  title: 'title',
+  body: 'body',
+  request: 'request',
+} as const;
+
+export type InvalidInputIssueCode = typeof InvalidInputIssueCode[keyof typeof InvalidInputIssueCode];
+
+
+export const InvalidInputIssueCode = {
+  required: 'required',
+  too_long: 'too_long',
+  invalid_type: 'invalid_type',
+  invalid_json: 'invalid_json',
+  invalid_shape: 'invalid_shape',
+} as const;
+
+export interface InvalidInputIssue {
+  field: IssueField;
+  code: InvalidInputIssueCode;
+  message: string;
+  [key: string]: unknown;
+}
 
 /**
  * 500: внутренняя ошибка
@@ -201,6 +158,16 @@ export interface InvalidInputError {
   [key: string]: unknown;
 }
 
+export type Level = typeof Level[keyof typeof Level];
+
+
+export const Level = {
+  none: 'none',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
+
 export type ModelsNotConfiguredErrorCode = typeof ModelsNotConfiguredErrorCode[keyof typeof ModelsNotConfiguredErrorCode];
 
 
@@ -218,6 +185,23 @@ export interface ModelsNotConfiguredError {
   issues: InvalidInputIssue[];
   [key: string]: unknown;
 }
+
+/**
+ * Причина, по которой общий уровень не опубликован. При опубликованном уровне — null.
+ */
+export type NoLevelReason = typeof NoLevelReason[keyof typeof NoLevelReason];
+
+
+export const NoLevelReason = {
+  'evidence-unavailable': 'evidence-unavailable',
+  'evidence-unverified': 'evidence-unverified',
+  'outside-scale-satire': 'outside-scale-satire',
+  'outside-scale-advertisement': 'outside-scale-advertisement',
+  'outside-scale-opinion': 'outside-scale-opinion',
+  'headline-only': 'headline-only',
+  'classifier-unavailable': 'classifier-unavailable',
+  'level-mismatch': 'level-mismatch',
+} as const;
 
 export type PayloadTooLargeErrorCode = typeof PayloadTooLargeErrorCode[keyof typeof PayloadTooLargeErrorCode];
 
@@ -257,6 +241,36 @@ export interface PayloadTooLargeError {
   [key: string]: unknown;
 }
 
+export type RatedAnalyzeResultStatus = typeof RatedAnalyzeResultStatus[keyof typeof RatedAnalyzeResultStatus];
+
+
+export const RatedAnalyzeResultStatus = {
+  rated: 'rated',
+} as const;
+
+/**
+ * Опубликованный уровень: классификатор и модель обязательны, причины отсутствия уровня нет.
+ */
+export type RatedAnalyzeResult = AnalyzeResultBase & {
+  level: Level;
+  status: RatedAnalyzeResultStatus;
+  classifier: ClassifierInfo;
+  /** @nullable */
+  reason: null;
+  [key: string]: unknown;
+};
+
+export type ResultStatus = typeof ResultStatus[keyof typeof ResultStatus];
+
+
+export const ResultStatus = {
+  rated: 'rated',
+  'headline-only': 'headline-only',
+  excluded: 'excluded',
+  unverified: 'unverified',
+  'missing-classifier': 'missing-classifier',
+} as const;
+
 export type UnsupportedMediaTypeErrorCode = typeof UnsupportedMediaTypeErrorCode[keyof typeof UnsupportedMediaTypeErrorCode];
 
 
@@ -295,6 +309,29 @@ export interface UnsupportedMediaTypeError {
   [key: string]: unknown;
 }
 
+export type WithheldAnalyzeResultStatus = typeof WithheldAnalyzeResultStatus[keyof typeof WithheldAnalyzeResultStatus];
+
+
+export const WithheldAnalyzeResultStatus = {
+  'headline-only': 'headline-only',
+  excluded: 'excluded',
+  unverified: 'unverified',
+  'missing-classifier': 'missing-classifier',
+} as const;
+
+/**
+ * Уровень не опубликован: уровень и классификатор отсутствуют, причина обязательна.
+ */
+export type WithheldAnalyzeResult = AnalyzeResultBase & {
+  /** @nullable */
+  level: null;
+  status: WithheldAnalyzeResultStatus;
+  /** @nullable */
+  classifier: null;
+  reason: NoLevelReason;
+  [key: string]: unknown;
+};
+
 const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
@@ -316,7 +353,7 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
 };
 
 export type apiAnalyzeResponse200 = {
-  data: AnalyzeResult
+  data: RatedAnalyzeResult | WithheldAnalyzeResult
   status: 200
 }
 
@@ -340,11 +377,6 @@ export type apiAnalyzeResponse500 = {
   status: 500
 }
 
-export type apiAnalyzeResponse502 = {
-  data: AnalysisUnavailableError
-  status: 502
-}
-
 export type apiAnalyzeResponse503 = {
   data: ModelsNotConfiguredError
   status: 503
@@ -353,7 +385,7 @@ export type apiAnalyzeResponse503 = {
 export type apiAnalyzeResponseSuccess = (apiAnalyzeResponse200) & {
   headers: Headers;
 };
-export type apiAnalyzeResponseError = (apiAnalyzeResponse400 | apiAnalyzeResponse413 | apiAnalyzeResponse415 | apiAnalyzeResponse500 | apiAnalyzeResponse502 | apiAnalyzeResponse503) & {
+export type apiAnalyzeResponseError = (apiAnalyzeResponse400 | apiAnalyzeResponse413 | apiAnalyzeResponse415 | apiAnalyzeResponse500 | apiAnalyzeResponse503) & {
   headers: Headers;
 };
 

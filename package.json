@@ -12,10 +12,11 @@
     "knip": "knip",
     "typecheck": "tsc --build",
     "test:unit": "vitest run packages/shared/test",
-    "test:contract": "vitest run apps/api/test/http-contract.test.ts apps/api/test/opencode-go.test.ts",
+    "test:contract": "vitest run apps/api/test/http-contract.test.ts apps/api/test/opencode-go.test.ts apps/api/test/fallback-flow.test.ts apps/api/test/analyze-flow.test.ts apps/api/test/evaluate-fallback.test.ts apps/api/test/publication.test.ts",
     "build": "pnpm --filter @news-tone/shared build && pnpm --filter @news-tone/api build && pnpm --filter @news-tone/web build",
     "dev": "node scripts/dev.mjs",
     "e2e": "playwright test",
+    "eval:fallback": "pnpm --filter @news-tone/shared build && tsx apps/api/scripts/evaluate-fallback.ts",
     "secrets:check": "node scripts/secrets-check.mjs"
   },
   "devDependencies": {

@@ -1,82 +1,180 @@
-import { assessEvidence, LEVEL_BY_INDEX, rubric, type AssessmentStatus } from "@news-tone/shared";
-import type { ModelAdapters } from "./models/index.js";
-import { JEV_MODEL } from "./models/index.js";
+import { JEV_MODEL, QWEN_MODEL, type ModelAdapters } from "./models/index.js";
+import {
+  canEvaluateBaseline,
+  publishResult,
+  type Publication,
+  type PublicationInput,
+} from "./publication.js";
 
 export interface AnalyzeInput {
   title: string;
   body: string;
 }
 
-export interface AnalyzeOutput {
-  findings: { type: string; source: "title" | "body"; quote: string; explanation: string }[];
-  rejectedFindings: { reason: "invalid_evidence" }[];
-  level: "none" | "low" | "medium" | "high" | null;
-  status: "rated" | "headline-only" | "excluded" | "unverified" | "missing-classifier";
-  classifier: { model: string; fallback: boolean } | null;
-}
-
-export class AnalysisUnavailableError extends Error {
-  constructor() {
-    super("analysis unavailable");
-    this.name = "AnalysisUnavailableError";
-  }
-}
-
-const STATUS_MAP: Record<Exclude<AssessmentStatus, "missing-analysis">, AnalyzeOutput["status"]> = {
-  rated: "rated",
-  "headline-only": "headline-only",
-  excluded: "excluded",
-  unverified: "unverified",
-  "missing-classifier": "missing-classifier",
-};
+export type AnalyzeOutput = Publication;
 
 /**
- * Runs Qwen (evidence) and Jev (classifier) independently and in parallel
- * when a body is present. Publishes a level only when the evidence-derived
- * baseline agrees with the independent classifier.
+ * Overall server budget for one analyze request. The Next.js rewrite waits
+ * 55 s, so the model chain must finish (including serialization) well before
+ * that; the fallback receives only what remains of this budget, capped by
+ * its own per-attempt limit in the adapter.
  */
-export async function analyze(sample: AnalyzeInput, models: ModelAdapters): Promise<AnalyzeOutput> {
-  const hasBody = sample.body.trim().length > 0;
+const ANALYZE_BUDGET_MS = 50_000;
 
-  // Start both independently; collect via allSettled semantics.
-  const evidenceSettled = models.findEvidence(sample).then(
-    (v) => ({ ok: true as const, value: v }),
-    () => ({ ok: false as const }),
-  );
-  const classifierSettled = hasBody
-    ? models.classify(sample).then(
-        (v) => ({ ok: true as const, value: v }),
-        () => ({ ok: false as const }),
-      )
-    : Promise.resolve({ ok: false as const });
+/** Per-operation caps, mirroring the adapter defaults (25 s search/fallback, 45 s Jev). */
+const EVIDENCE_CAP_MS = 25_000;
+const CLASSIFY_CAP_MS = 45_000;
+const FALLBACK_CAP_MS = 25_000;
 
-  const [evidence, classifier] = await Promise.all([evidenceSettled, classifierSettled]);
+export interface AnalyzeOptions {
+  signal?: AbortSignal;
+  budgetMs?: number;
+}
 
-  if (!evidence.ok) throw new AnalysisUnavailableError();
+type Settled<T> = { ok: true; value: T } | { ok: false };
 
-  const analysis = evidence.value;
-  const decision = hasBody && classifier.ok ? { level: classifier.value.level } : null;
+/**
+ * Races one model operation against its own deadline and the outer signal.
+ * Each operation gets a fresh AbortController chained from `outerSignal` so a
+ * timed-out operation aborts its transport without cancelling sibling calls.
+ * The race settles at the deadline even if the adapter ignores abort; late
+ * resolutions/rejections are swallowed (handlers attached up-front) and
+ * timers/listeners are always cleared.
+ */
+function runCapped<T>(
+  start: (signal: AbortSignal, timeoutMs: number) => Promise<T>,
+  capMs: number,
+  requestDeadline: number,
+  outerSignal: AbortSignal,
+): Promise<Settled<T>> {
+  const started = performance.now();
+  const operationDeadline = Math.min(started + capMs, requestDeadline);
+  const timeoutMs = Math.ceil(operationDeadline - started);
+  if (timeoutMs <= 0 || outerSignal.aborted) {
+    // No budget left (or caller gone): never start a paid operation.
+    return Promise.resolve<Settled<T>>({ ok: false });
+  }
+  const opController = new AbortController();
+  let stop!: () => void;
+  const stopped = new Promise<Settled<T>>((resolve) => {
+    stop = () => {
+      resolve({ ok: false });
+      opController.abort();
+    };
+  });
+  const timer = setTimeout(stop, timeoutMs);
+  outerSignal.addEventListener("abort", stop, { once: true });
 
-  const outcome = assessEvidence(sample, analysis, decision, rubric.techniques);
+  const handled = (async (): Promise<Settled<T>> => {
+    try {
+      const value = await start(opController.signal, timeoutMs);
+      // A transport callback can run before an overdue timer callback.
+      if (opController.signal.aborted || performance.now() >= operationDeadline) {
+        stop();
+        return { ok: false };
+      }
+      return { ok: true, value };
+    } catch {
+      return { ok: false };
+    }
+  })();
+  return Promise.race([handled, stopped]).finally(() => {
+    clearTimeout(timer);
+    outerSignal.removeEventListener("abort", stop);
+  });
+}
 
-  // assessEvidence statuses include missing-analysis which cannot happen here
-  // because analysis is non-null. Map defensively to unverified.
-  const status: AnalyzeOutput["status"] =
-    outcome.status === "missing-analysis" ? "unverified" : STATUS_MAP[outcome.status];
+/**
+ * Runs one analysis: evidence search (Qwen) and primary classification (Jev)
+ * in parallel when a body exists; if Jev fails and the evidence baseline is
+ * publishable, exactly one fallback Qwen classification attempt follows —
+ * inside this same call, with no repeated search and no new HTTP request.
+ * A valid Jev level (even a disagreeing one) never triggers the fallback.
+ */
+export async function analyze(
+  sample: AnalyzeInput,
+  models: ModelAdapters,
+  opts: AnalyzeOptions = {},
+): Promise<AnalyzeOutput> {
+  const budgetMs = opts.budgetMs ?? ANALYZE_BUDGET_MS;
+  const deadline = performance.now() + budgetMs;
+  const controller = new AbortController();
+  const onOuterAbort = () => controller.abort();
+  if (opts.signal?.aborted) onOuterAbort();
+  else opts.signal?.addEventListener("abort", onOuterAbort, { once: true });
+  const budgetTimer = setTimeout(() => controller.abort(), budgetMs);
+  const expired = () => performance.now() >= deadline;
 
-  const rejectedFindings = outcome.rejected.map(() => ({ reason: "invalid_evidence" as const }));
+  try {
+    const hasBody = sample.body.trim().length > 0;
 
-  return {
-    findings: outcome.findings.map((f) => ({
-      type: f.type,
-      source: f.source,
-      quote: f.quote,
-      explanation: f.explanation,
-    })),
-    rejectedFindings,
-    level:
-      status === "rated" && outcome.level !== null ? (LEVEL_BY_INDEX[outcome.level] ?? null) : null,
-    status,
-    classifier: status === "rated" ? { model: JEV_MODEL, fallback: false } : null,
-  };
+    const evidencePromise = runCapped(
+      (signal, timeoutMs) => models.findEvidence(sample, { signal, timeoutMs }),
+      EVIDENCE_CAP_MS,
+      deadline,
+      controller.signal,
+    );
+    const classifierPromise = hasBody
+      ? runCapped(
+          (signal, timeoutMs) => models.classify(sample, { signal, timeoutMs }),
+          CLASSIFY_CAP_MS,
+          deadline,
+          controller.signal,
+        )
+      : Promise.resolve<Settled<Awaited<ReturnType<ModelAdapters["classify"]>>>>({ ok: false });
+
+    const [evidence, primary] = await Promise.all([evidencePromise, classifierPromise]);
+
+    const evidenceValue = evidence.ok ? evidence.value : null;
+
+    let classifierLevel: number | null = null;
+    let classifierInfo: PublicationInput["classifierInfo"] = null;
+    const cancelled = controller.signal.aborted || expired();
+
+    if (cancelled) {
+      // Client disconnect or budget expiry: late successes must not
+      // resurrect a published level, and no new paid call may start.
+      return publishResult({
+        sample,
+        evidence: evidenceValue,
+        classifierLevel: null,
+        classifierInfo: null,
+      });
+    }
+
+    if (hasBody && primary.ok) {
+      classifierLevel = primary.value.level;
+      classifierInfo = { model: JEV_MODEL, fallback: false };
+    } else if (
+      hasBody &&
+      !primary.ok &&
+      !controller.signal.aborted &&
+      evidenceValue !== null &&
+      canEvaluateBaseline(sample, evidenceValue) &&
+      !expired()
+    ) {
+      // Exactly one fallback attempt, only when Jev is unavailable and the
+      // evidence baseline could justify publishing a level.
+      const fallback = await runCapped(
+        (signal, timeoutMs) => models.classifyFallback(sample, { signal, timeoutMs }),
+        FALLBACK_CAP_MS,
+        deadline,
+        controller.signal,
+      );
+      if (fallback.ok && !controller.signal.aborted && !expired()) {
+        classifierLevel = fallback.value.level;
+        classifierInfo = { model: QWEN_MODEL, fallback: true };
+      }
+    }
+
+    return publishResult({
+      sample,
+      evidence: evidenceValue,
+      classifierLevel,
+      classifierInfo,
+    });
+  } finally {
+    clearTimeout(budgetTimer);
+    opts.signal?.removeEventListener("abort", onOuterAbort);
+  }
 }

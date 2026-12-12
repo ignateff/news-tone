@@ -41,14 +41,29 @@ function expectMatchesOperationResponse(
   ).toBeDefined();
   const [mediaType = ""] = String(res.headers["content-type"] ?? "").split(";", 1);
   expect(mediaType.trim().toLowerCase()).toBe("application/json");
-  const ref: string = declared.content["application/json"].schema.$ref;
-  const component = ref.replace("#/components/schemas/", "");
+  const schema = declared.content["application/json"].schema;
   const body = res.json();
-  const validate = makeValidator(component);
-  const valid = validate(body);
-  expect
-    .soft(valid, `body validates against ${component}: ${JSON.stringify(validate.errors)}`)
-    .toBe(true);
+  if (typeof schema.$ref === "string") {
+    const component = schema.$ref.replace("#/components/schemas/", "");
+    const validate = makeValidator(component);
+    const valid = validate(body);
+    expect
+      .soft(valid, `body validates against ${component}: ${JSON.stringify(validate.errors)}`)
+      .toBe(true);
+  } else if (Array.isArray(schema.anyOf)) {
+    // Union responses (rated | withheld): the body must satisfy exactly one
+    // branch — this is also the negative guard against contradictory states.
+    const matching = schema.anyOf.filter((branch: any) => {
+      const component = String(branch.$ref).replace("#/components/schemas/", "");
+      return makeValidator(component)(body);
+    });
+    expect(
+      matching,
+      `body matches exactly one response branch: ${JSON.stringify(body)}`,
+    ).toHaveLength(1);
+  } else {
+    throw new Error("unsupported OpenAPI response schema shape");
+  }
   return body as any;
 }
 
@@ -99,6 +114,7 @@ function fakeModels(overrides: Partial<ModelAdapters> = {}): ModelAdapters {
       confidence: 0.9,
       distribution: [0.05, 0.15, 0.7, 0.1],
     })),
+    classifyFallback: vi.fn(async () => ({ level: 2 })),
     ...overrides,
   };
 }
@@ -361,6 +377,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.status).toBe("rated");
     expect(body.level).toBe("medium");
     expect(body.classifier).toEqual({ model: "jev-1.14", fallback: false });
+    expect(body.reason).toBeNull();
     expect(body.findings).toHaveLength(2);
     expect(body.findings[0]).toEqual(
       expect.objectContaining({ type: "clickbait", source: "title", quote: TITLE }),
@@ -400,38 +417,30 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     await app.close();
   });
 
-  it("only title -> headline-only, Jev not called, no level", async () => {
-    const models = fakeModels();
-    const app = buildApp({ models });
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/analyze",
-      payload: { title: TITLE },
-    });
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.status).toBe("headline-only");
-    expect(body.level).toBeNull();
-    expect(body.classifier).toBeNull();
-    expect(body.findings.length).toBeGreaterThan(0);
-    expectMatchesOperationResponse(res, "/api/analyze", "post");
-    expect(models.classify).not.toHaveBeenCalled();
-    await app.close();
-  });
-
-  it("title + whitespace body -> headline-only", async () => {
-    const models = fakeModels();
-    const app = buildApp({ models });
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/analyze",
-      payload: { title: TITLE, body: "   " },
-    });
-    expect(res.json().status).toBe("headline-only");
-    expectMatchesOperationResponse(res, "/api/analyze", "post");
-    expect(models.classify).not.toHaveBeenCalled();
-    await app.close();
-  });
+  it.each([{ title: TITLE }, { title: TITLE, body: "   " }])(
+    "missing or whitespace-only body -> headline-only with a verified quote (%j)",
+    async (payload) => {
+      const models = fakeModels();
+      const app = buildApp({ models });
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/analyze",
+        payload,
+      });
+      expect(res.statusCode).toBe(200);
+      const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+      expect(body).toMatchObject({
+        status: "headline-only",
+        reason: "headline-only",
+        level: null,
+        classifier: null,
+      });
+      expect(body.findings).toEqual([expect.objectContaining({ source: "title", quote: TITLE })]);
+      expect(models.classify).not.toHaveBeenCalled();
+      expect(models.classifyFallback).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
 
   it("none with no findings when classifier agrees 0", async () => {
     const models = fakeModels({
@@ -531,7 +540,10 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     });
     const body = res.json();
     expect(body.status).toBe("unverified");
+    expect(body.reason).toBe("evidence-unverified");
     expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(models.classifyFallback).not.toHaveBeenCalled();
     expect(body.findings).toHaveLength(0);
     expect(body.rejectedFindings).toHaveLength(1);
     expectMatchesOperationResponse(res, "/api/analyze", "post");
@@ -555,16 +567,22 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     });
     const body = res.json();
     expect(body.status).toBe("unverified");
+    expect(body.reason).toBe("level-mismatch");
     expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(models.classifyFallback).not.toHaveBeenCalled();
     expect(body.findings.length).toBeGreaterThan(0);
     expectMatchesOperationResponse(res, "/api/analyze", "post");
     await app.close();
   });
 
-  it("Jev failure with good Qwen -> findings with missing-classifier, no level", async () => {
+  it("Jev failure + fallback failure -> classifier-unavailable, findings kept, no level", async () => {
     const models = fakeModels({
       classify: vi.fn(async () => {
         throw new Error("provider down secret-token-xyz");
+      }),
+      classifyFallback: vi.fn(async () => {
+        throw new Error("fallback down secret-token-xyz");
       }),
     });
     const app = buildApp({ models });
@@ -576,14 +594,18 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.status).toBe("missing-classifier");
+    expect(body.reason).toBe("classifier-unavailable");
     expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(models.classifyFallback).toHaveBeenCalledTimes(1);
+    expect(models.findEvidence).toHaveBeenCalledTimes(1);
     expect(body.findings.length).toBeGreaterThan(0);
     expect(JSON.stringify(body)).not.toContain("secret-token-xyz");
     expectMatchesOperationResponse(res, "/api/analyze", "post");
     await app.close();
   });
 
-  it("Qwen failure even when Jev succeeds -> 502 without provider text", async () => {
+  it("Qwen failure even when Jev succeeds -> typed 200 evidence-unavailable, no provider text, no fallback", async () => {
     const models = fakeModels({
       findEvidence: vi.fn(async () => {
         throw new Error("Qwen exploded with key abc");
@@ -595,14 +617,418 @@ describe("POST /api/analyze — happy paths & status logic", () => {
       url: "/api/analyze",
       payload: { title: TITLE, body: BODY },
     });
-    expect(res.statusCode).toBe(502);
-    expect(expectMatchesOperationResponse(res, "/api/analyze", "post")).toEqual({
-      code: "analysis_unavailable",
-      message: "Анализ недоступен.",
-      issues: [],
+    expect(res.statusCode).toBe(200);
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body).toMatchObject({
+      status: "unverified",
+      level: null,
+      classifier: null,
+      reason: "evidence-unavailable",
+      findings: [],
+      rejectedFindings: [],
     });
-    expect(JSON.stringify(res.json())).not.toContain("abc");
+    expect(JSON.stringify(body)).not.toContain("abc");
+    expect(models.classifyFallback).not.toHaveBeenCalled();
     await app.close();
+  });
+
+  it("Jev failure -> fallback agrees: rated with fallback provenance, single search", async () => {
+    const models = fakeModels({
+      classify: vi.fn(async () => {
+        throw new Error("region blocked");
+      }),
+      classifyFallback: vi.fn(async () => ({ level: 2 })),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.status).toBe("rated");
+    expect(body.level).toBe("medium");
+    expect(body.reason).toBeNull();
+    expect(body.classifier).toEqual({ model: "qwen3.8-flash", fallback: true });
+    expect(models.classifyFallback).toHaveBeenCalledTimes(1);
+    expect(models.findEvidence).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it("Jev failure -> fallback valid but disagrees: level-mismatch, no level, findings kept", async () => {
+    const models = fakeModels({
+      classify: vi.fn(async () => {
+        throw new Error("region blocked");
+      }),
+      classifyFallback: vi.fn(async () => ({ level: 0 })),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.status).toBe("unverified");
+    expect(body.reason).toBe("level-mismatch");
+    expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(body.findings.length).toBeGreaterThan(0);
+    await app.close();
+  });
+
+  it.each([
+    ["satire", "outside-scale-satire"],
+    ["advertisement", "outside-scale-advertisement"],
+    ["opinion", "outside-scale-opinion"],
+  ] as const)(
+    "excluded genre %s -> excluded with reason %s, no fallback",
+    async (genre, reason) => {
+      const models = fakeModels({
+        findEvidence: vi.fn(async () => ({
+          genre,
+          findings: [
+            {
+              type: "clickbait",
+              source: "title",
+              quote: TITLE,
+              explanation: "x",
+              strength: 1,
+              headlineMismatch: false,
+            },
+          ],
+        })),
+        classify: vi.fn(async () => {
+          throw new Error("jev down");
+        }),
+      });
+      const app = buildApp({ models });
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/analyze",
+        payload: { title: TITLE, body: BODY },
+      });
+      const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+      expect(body.status).toBe("excluded");
+      expect(body.reason).toBe(reason);
+      expect(body.level).toBeNull();
+      expect(body.classifier).toBeNull();
+      expect(body.findings).toEqual([]);
+      expect(models.classifyFallback).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
+
+  it("excluded genre takes priority over headline-only", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({ genre: "satire", findings: [] })),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.status).toBe("excluded");
+    expect(body.reason).toBe("outside-scale-satire");
+    expect(models.classify).not.toHaveBeenCalled();
+    expect(models.classifyFallback).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("unknown genre from search -> evidence-unavailable", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({ genre: "weird", findings: [] })),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.reason).toBe("evidence-unavailable");
+    expect(body.level).toBeNull();
+    expect(models.classifyFallback).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("the baseline combines techniques without counting duplicate findings twice", async () => {
+    // fear 1 + labels 1 = 2. A global maximum gives 1; counting the
+    // repeated fear finding separately gives 3.
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({
+        genre: "news",
+        findings: [
+          {
+            type: "fear",
+            source: "body",
+            quote: "срочно бегите покупать",
+            explanation: "x",
+            strength: 1,
+            headlineMismatch: false,
+          },
+          {
+            type: "labels",
+            source: "body",
+            quote: "Цены рухнули",
+            explanation: "y",
+            strength: 1,
+            headlineMismatch: false,
+          },
+          {
+            type: "fear",
+            source: "body",
+            quote: "срочно бегите покупать",
+            explanation: "z",
+            strength: 1,
+            headlineMismatch: false,
+          },
+        ],
+      })),
+      classify: vi.fn(async () => ({
+        level: 2,
+        score: 0.6,
+        confidence: 0.9,
+        distribution: [0.02, 0.03, 0.9, 0.05],
+      })),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.status).toBe("rated");
+    expect(body.level).toBe("medium");
+    expect(body.findings).toEqual([
+      expect.objectContaining({ type: "fear", quote: "срочно бегите покупать" }),
+      expect.objectContaining({ type: "labels", quote: "Цены рухнули" }),
+    ]);
+    await app.close();
+  });
+
+  it("mixed valid + false quote with classifier failure keeps only the true quote", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({
+        genre: "news",
+        findings: [
+          {
+            type: "clickbait",
+            source: "title",
+            quote: TITLE,
+            explanation: "ок",
+            strength: 1,
+            headlineMismatch: false,
+          },
+          {
+            type: "fear",
+            source: "body",
+            quote: "этой цитаты нет в тексте",
+            explanation: "плохо",
+            strength: 1,
+            headlineMismatch: false,
+          },
+        ],
+      })),
+      classify: vi.fn(async () => {
+        throw new Error("jev down");
+      }),
+      classifyFallback: vi.fn(async () => {
+        throw new Error("fallback down");
+      }),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.reason).toBe("classifier-unavailable");
+    expect(body.findings).toHaveLength(1);
+    expect(body.findings[0].quote).toBe(TITLE);
+    await app.close();
+  });
+
+  it("malformed Jev answer -> fallback valid but disagrees: level-mismatch, exact true quote survives", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({
+        genre: "news",
+        findings: [
+          {
+            type: "clickbait",
+            source: "title",
+            quote: TITLE,
+            explanation: "ок",
+            strength: 1,
+            headlineMismatch: false,
+          },
+          {
+            type: "fear",
+            source: "body",
+            quote: "этой недословной цитаты точно нет",
+            explanation: "плохо",
+            strength: 2,
+            headlineMismatch: false,
+          },
+        ],
+      })),
+      // Malformed Jev distribution (not a thrown error): the analyze layer
+      // treats any primary failure as fallback-eligible.
+      classify: vi.fn(async () => {
+        throw new Error("unexpected classifier format");
+      }),
+      classifyFallback: vi.fn(async () => ({ level: 0 })), // valid, disagrees with baseline 2
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.status).toBe("unverified");
+    expect(body.reason).toBe("level-mismatch");
+    expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(body.findings.map((f: any) => f.quote)).toEqual([TITLE]);
+    expect(body.findings).toHaveLength(1);
+    expect(body.rejectedFindings).toEqual([{ reason: "invalid_evidence" }]);
+    expect(models.classifyFallback).toHaveBeenCalledTimes(1);
+    expect(models.findEvidence).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it("search and Jev both fail -> evidence-unavailable, no fallback, no level", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => {
+        throw new Error("search down");
+      }),
+      classify: vi.fn(async () => {
+        throw new Error("jev down");
+      }),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body).toMatchObject({
+      status: "unverified",
+      level: null,
+      classifier: null,
+      reason: "evidence-unavailable",
+      findings: [],
+      rejectedFindings: [],
+    });
+    expect(models.classifyFallback).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("valid Jev mismatch with a false quote beside a true one keeps only the true quote", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({
+        genre: "news",
+        findings: [
+          {
+            type: "clickbait",
+            source: "title",
+            quote: TITLE,
+            explanation: "ок",
+            strength: 1,
+            headlineMismatch: false,
+          },
+          {
+            type: "fear",
+            source: "body",
+            quote: "выдуманной цитаты здесь нет",
+            explanation: "плохо",
+            strength: 1,
+            headlineMismatch: false,
+          },
+        ],
+      })),
+      classify: vi.fn(async () => ({
+        level: 3,
+        score: 0.9,
+        confidence: 0.9,
+        distribution: [0.02, 0.03, 0.05, 0.9],
+      })),
+    });
+    const app = buildApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.reason).toBe("level-mismatch");
+    expect(body.level).toBeNull();
+    expect(body.classifier).toBeNull();
+    expect(body.findings.map((f: any) => f.quote)).toEqual([TITLE]);
+    expect(models.classifyFallback).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("contract branches reject contradictory states (rated without classifier, withheld without reason)", async () => {
+    // Negative assertions against the OpenAPI branches themselves: each
+    // contradiction must fail BOTH branch schemas.
+    const rated = makeValidator("RatedAnalyzeResult");
+    const withheld = makeValidator("WithheldAnalyzeResult");
+    const base = { findings: [], rejectedFindings: [] };
+    const contradictions: unknown[] = [
+      { ...base, level: "low", status: "rated", classifier: null, reason: null },
+      {
+        ...base,
+        level: "low",
+        status: "rated",
+        classifier: { model: "jev-1.14", fallback: false },
+        reason: "level-mismatch",
+      },
+      { ...base, level: null, status: "unverified", classifier: null, reason: null },
+      {
+        ...base,
+        level: null,
+        status: "unverified",
+        classifier: { model: "x", fallback: false },
+        reason: "level-mismatch",
+      },
+      {
+        ...base,
+        level: "none",
+        status: "unverified",
+        classifier: null,
+        reason: "evidence-unverified",
+      },
+    ];
+    for (const bad of contradictions) {
+      expect(rated(bad), JSON.stringify(bad)).toBe(false);
+      expect(withheld(bad), JSON.stringify(bad)).toBe(false);
+    }
+    expect(
+      rated({
+        ...base,
+        level: "none",
+        status: "rated",
+        classifier: { model: "jev-1.14", fallback: false },
+        reason: null,
+      }),
+    ).toBe(true);
+    expect(
+      withheld({
+        ...base,
+        level: null,
+        status: "unverified",
+        classifier: null,
+        reason: "level-mismatch",
+      }),
+    ).toBe(true);
   });
 
   it("unexpected pipeline failure -> 500 internal_error without internals", async () => {

@@ -16,53 +16,87 @@ const techniqueEnum = [
   "anonymous_experts",
 ];
 
-export const analyzeResponseSchema = {
-  type: "object",
-  required: ["findings", "rejectedFindings", "level", "status", "classifier"],
-  additionalProperties: false,
-  properties: {
-    findings: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["type", "source", "quote", "explanation"],
-        additionalProperties: false,
-        properties: {
-          type: { type: "string", enum: techniqueEnum },
-          source: { type: "string", enum: ["title", "body"] },
-          quote: { type: "string" },
-          explanation: { type: "string" },
-        },
-      },
-    },
-    rejectedFindings: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["reason"],
-        additionalProperties: false,
-        properties: { reason: { const: "invalid_evidence" } },
-      },
-    },
-    level: {
-      anyOf: [{ type: "string", enum: ["none", "low", "medium", "high"] }, { type: "null" }],
-    },
-    status: {
-      type: "string",
-      enum: ["rated", "headline-only", "excluded", "unverified", "missing-classifier"],
-    },
-    classifier: {
-      anyOf: [
-        {
-          type: "object",
-          required: ["model", "fallback"],
-          additionalProperties: false,
-          properties: { model: { type: "string" }, fallback: { type: "boolean" } },
-        },
-        { type: "null" },
-      ],
+const noLevelReasonEnum = [
+  "evidence-unavailable",
+  "evidence-unverified",
+  "outside-scale-satire",
+  "outside-scale-advertisement",
+  "outside-scale-opinion",
+  "headline-only",
+  "classifier-unavailable",
+  "level-mismatch",
+];
+
+const findingsSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["type", "source", "quote", "explanation"],
+    additionalProperties: false,
+    properties: {
+      type: { type: "string", enum: techniqueEnum },
+      source: { type: "string", enum: ["title", "body"] },
+      quote: { type: "string" },
+      explanation: { type: "string" },
     },
   },
+} as const;
+
+const rejectedFindingsSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["reason"],
+    additionalProperties: false,
+    properties: { reason: { const: "invalid_evidence" } },
+  },
+} as const;
+
+const classifierInfoSchema = {
+  type: "object",
+  required: ["model", "fallback"],
+  additionalProperties: false,
+  properties: { model: { type: "string" }, fallback: { type: "boolean" } },
+} as const;
+
+/**
+ * Two contract branches (mirrors TypeSpec/OpenAPI): a rated result always
+ * carries a level, classifier provenance and `reason: null`; a withheld
+ * result always carries `level: null`, `classifier: null` and a reason code.
+ * Contradictory combinations are rejected by the response serializer.
+ */
+export const analyzeResponseSchema = {
+  anyOf: [
+    {
+      type: "object",
+      required: ["findings", "rejectedFindings", "level", "status", "classifier", "reason"],
+      additionalProperties: false,
+      properties: {
+        findings: findingsSchema,
+        rejectedFindings: rejectedFindingsSchema,
+        level: { type: "string", enum: ["none", "low", "medium", "high"] },
+        status: { const: "rated" },
+        classifier: classifierInfoSchema,
+        reason: { type: "null" },
+      },
+    },
+    {
+      type: "object",
+      required: ["findings", "rejectedFindings", "level", "status", "classifier", "reason"],
+      additionalProperties: false,
+      properties: {
+        findings: findingsSchema,
+        rejectedFindings: rejectedFindingsSchema,
+        level: { type: "null" },
+        status: {
+          type: "string",
+          enum: ["headline-only", "excluded", "unverified", "missing-classifier"],
+        },
+        classifier: { type: "null" },
+        reason: { type: "string", enum: noLevelReasonEnum },
+      },
+    },
+  ],
 } as const;
 
 const errorIssueSchema = {
@@ -124,10 +158,6 @@ export const unsupportedMediaTypeErrorSchema = errorSchema("unsupported_media_ty
 });
 const emptyIssuesSchema = { type: "array", minItems: 0, maxItems: 0 } as const;
 export const internalErrorSchema = errorSchema("internal_error", emptyIssuesSchema);
-export const analysisUnavailableErrorSchema = errorSchema(
-  "analysis_unavailable",
-  emptyIssuesSchema,
-);
 export const modelsNotConfiguredErrorSchema = errorSchema(
   "models_not_configured",
   emptyIssuesSchema,

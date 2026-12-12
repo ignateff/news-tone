@@ -14,7 +14,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AnalyzeResult'
+                anyOf:
+                  - $ref: '#/components/schemas/RatedAnalyzeResult'
+                  - $ref: '#/components/schemas/WithheldAnalyzeResult'
         '400':
           description: '400: некорректный ввод полей или формы JSON'
           content:
@@ -39,12 +41,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InternalError'
-        '502':
-          description: '502: анализ недоступен (отказ или битый ответ модели)'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AnalysisUnavailableError'
         '503':
           description: '503: модели не настроены на сервере'
           content:
@@ -72,27 +68,6 @@ paths:
                 $ref: '#/components/schemas/HealthResponse'
 components:
   schemas:
-    AnalysisUnavailableError:
-      type: object
-      required:
-        - code
-        - message
-        - issues
-      properties:
-        code:
-          type: string
-          enum:
-            - analysis_unavailable
-        message:
-          type: string
-        issues:
-          type: array
-          items:
-            $ref: '#/components/schemas/InvalidInputIssue'
-          maxItems: 0
-      unevaluatedProperties:
-        not: {}
-      description: '502: анализ недоступен (отказ или битый ответ модели)'
     AnalyzeRequestBodyRequired:
       type: object
       required:
@@ -123,14 +98,11 @@ components:
       unevaluatedProperties:
         not: {}
       description: 'Запрос с обязательным заголовком: хотя бы одна непробельная строка. Сырое тело ≤ 48 000 байт.'
-    AnalyzeResult:
+    AnalyzeResultBase:
       type: object
       required:
         - findings
         - rejectedFindings
-        - level
-        - status
-        - classifier
       properties:
         findings:
           type: array
@@ -140,18 +112,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RejectedFinding'
-        level:
-          anyOf:
-            - $ref: '#/components/schemas/Level'
-            - type: 'null'
-        status:
-          $ref: '#/components/schemas/ResultStatus'
-        classifier:
-          anyOf:
-            - $ref: '#/components/schemas/ClassifierInfo'
-            - type: 'null'
-      unevaluatedProperties:
-        not: {}
     ClassifierInfo:
       type: object
       required:
@@ -292,6 +252,18 @@ components:
       unevaluatedProperties:
         not: {}
       description: '503: модели не настроены на сервере'
+    NoLevelReason:
+      type: string
+      enum:
+        - evidence-unavailable
+        - evidence-unverified
+        - outside-scale-satire
+        - outside-scale-advertisement
+        - outside-scale-opinion
+        - headline-only
+        - classifier-unavailable
+        - level-mismatch
+      description: Причина, по которой общий уровень не опубликован. При опубликованном уровне — null.
     PayloadTooLargeError:
       type: object
       required:
@@ -331,6 +303,29 @@ components:
           type: string
       unevaluatedProperties:
         not: {}
+    RatedAnalyzeResult:
+      type: object
+      required:
+        - level
+        - status
+        - classifier
+        - reason
+      properties:
+        level:
+          $ref: '#/components/schemas/Level'
+        status:
+          type: string
+          enum:
+            - rated
+        classifier:
+          $ref: '#/components/schemas/ClassifierInfo'
+        reason:
+          type: 'null'
+      unevaluatedProperties:
+        not: {}
+      allOf:
+        - $ref: '#/components/schemas/AnalyzeResultBase'
+      description: 'Опубликованный уровень: классификатор и модель обязательны, причины отсутствия уровня нет.'
     RejectedFinding:
       type: object
       required:
@@ -403,3 +398,29 @@ components:
           type: string
       unevaluatedProperties:
         not: {}
+    WithheldAnalyzeResult:
+      type: object
+      required:
+        - level
+        - status
+        - classifier
+        - reason
+      properties:
+        level:
+          type: 'null'
+        status:
+          type: string
+          enum:
+            - headline-only
+            - excluded
+            - unverified
+            - missing-classifier
+        classifier:
+          type: 'null'
+        reason:
+          $ref: '#/components/schemas/NoLevelReason'
+      unevaluatedProperties:
+        not: {}
+      allOf:
+        - $ref: '#/components/schemas/AnalyzeResultBase'
+      description: 'Уровень не опубликован: уровень и классификатор отсутствуют, причина обязательна.'

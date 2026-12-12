@@ -46,6 +46,21 @@ enum ResultStatus {
   missingClassifier: "missing-classifier",
 }
 
+/** Статус ветки без опубликованного уровня. */
+alias WithheldStatus = "headline-only" | "excluded" | "unverified" | "missing-classifier";
+
+@doc("Причина, по которой общий уровень не опубликован. При опубликованном уровне — null.")
+enum NoLevelReason {
+  evidenceUnavailable: "evidence-unavailable",
+  evidenceUnverified: "evidence-unverified",
+  outsideScaleSatire: "outside-scale-satire",
+  outsideScaleAdvertisement: "outside-scale-advertisement",
+  outsideScaleOpinion: "outside-scale-opinion",
+  headlineOnly: "headline-only",
+  classifierUnavailable: "classifier-unavailable",
+  levelMismatch: "level-mismatch",
+}
+
 model ClassifierInfo {
   @doc("Модель классификатора, напр. jev-1.14")
   @encodedName("application/json", "model")
@@ -53,13 +68,28 @@ model ClassifierInfo {
   fallback: boolean;
 }
 
-model AnalyzeResult {
+model AnalyzeResultBase {
   findings: Finding[];
   rejectedFindings: RejectedFinding[];
-  level: Level | null;
-  status: ResultStatus;
-  classifier: ClassifierInfo | null;
 }
+
+@doc("Опубликованный уровень: классификатор и модель обязательны, причины отсутствия уровня нет.")
+model RatedAnalyzeResult extends AnalyzeResultBase {
+  level: Level;
+  status: "rated";
+  classifier: ClassifierInfo;
+  reason: null;
+}
+
+@doc("Уровень не опубликован: уровень и классификатор отсутствуют, причина обязательна.")
+model WithheldAnalyzeResult extends AnalyzeResultBase {
+  level: null;
+  status: WithheldStatus;
+  classifier: null;
+  reason: NoLevelReason;
+}
+
+alias AnalyzeResult = RatedAnalyzeResult | WithheldAnalyzeResult;
 
 model HealthResponse {
   status: "ok";
@@ -134,16 +164,6 @@ model InternalError {
   issues: InvalidInputIssue[];
 }
 
-@doc("502: анализ недоступен (отказ или битый ответ модели)")
-model AnalysisUnavailableError {
-  @statusCode
-  _: 502;
-  code: "analysis_unavailable";
-  message: string;
-  @maxItems(0)
-  issues: InvalidInputIssue[];
-}
-
 @doc("503: модели не настроены на сервере")
 model ModelsNotConfiguredError {
   @statusCode
@@ -184,5 +204,5 @@ interface Api {
   @route("/analyze")
   analyze(
     @body body: AnalyzeRequest,
-  ): AnalyzeResult | InvalidInputError | PayloadTooLargeError | UnsupportedMediaTypeError | InternalError | AnalysisUnavailableError | ModelsNotConfiguredError;
+  ): AnalyzeResult | InvalidInputError | PayloadTooLargeError | UnsupportedMediaTypeError | InternalError | ModelsNotConfiguredError;
 }

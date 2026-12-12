@@ -84,12 +84,30 @@ button[type="submit"]:disabled {
   margin-top: 0;
   font-size: 1.2rem;
 }
-.level {
+.level,
+.no-level {
   font-size: 1.05rem;
   margin: 0.5rem 0 1rem;
 }
 .no-level {
   color: #55554e;
+}
+.fallback-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid #8a6d1a;
+  border-radius: 999px;
+  background: #fdf3d7;
+  color: #5f4a08;
+  font-size: 0.8rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.classifier-model {
+  margin-left: 0.5rem;
+  color: #66665f;
+  font-size: 0.85rem;
 }
 .finding {
   border-top: 1px solid #e4e4dc;

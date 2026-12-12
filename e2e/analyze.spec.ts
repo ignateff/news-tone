@@ -97,6 +97,121 @@ test.describe("форма разбора", () => {
     await privacy.check(await response);
   });
 
+  test("отказ Jev включает резерв: уровень с пометкой «Резервная модель» (wide)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/");
+    await page.getByLabel("Заголовок").fill(`${TITLE} Резерв (e2e)`);
+    await page.getByLabel("Текст новости").fill(BODY);
+    let analyzePosts = 0;
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/api/analyze" && r.method() === "POST") analyzePosts++;
+    });
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
+    await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+    await expect(page.getByText("Резервная модель", { exact: true })).toBeVisible();
+    await expect(page.getByText("Модель: qwen3.8-flash")).toBeVisible();
+    expect(analyzePosts).toBe(1);
+  });
+
+  test("расхождение оценок: находка и пояснение без карточки уровня и метки", async ({ page }) => {
+    await page.goto("/");
+    await page.getByLabel("Заголовок").fill(`${TITLE} Расхождение (e2e)`);
+    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
+    await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
+    await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
+    await expect(page.locator(".result .level")).toHaveCount(0);
+    await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Приёмов не выявлено.")).toHaveCount(0);
+    const labelled = page.locator('[aria-label*="Резервная модель"]');
+    await expect(labelled).toHaveCount(0);
+  });
+
+  for (const [name, viewport] of [
+    ["wide", { width: 1280, height: 900 }],
+    ["narrow", { width: 375, height: 667 }],
+  ] as const) {
+    test(`последовательность резерв → основная none → расхождение на одном экране (${name})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      let analyzePosts = 0;
+      page.on("request", (r) => {
+        if (new URL(r.url()).pathname === "/api/analyze" && r.method() === "POST") analyzePosts++;
+      });
+      await page.getByLabel("Текст новости").fill(BODY);
+      const submit = page.getByRole("button", { name: "Разобрать" });
+
+      // 1) Fallback level: badge + model + verbatim quote.
+      await page.getByLabel("Заголовок").fill(`${TITLE} Резерв (e2e)`);
+      await submit.click();
+      await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+      await expect(page.getByText("Резервная модель", { exact: true })).toBeVisible();
+      await expect(page.getByText("Модель: qwen3.8-flash")).toBeVisible();
+      await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
+      expect(analyzePosts).toBe(1);
+
+      // 2) Primary `none`: the fallback badge and old level must disappear.
+      await page.getByLabel("Заголовок").fill(`${TITLE} Нейтрально (e2e)`);
+      await page
+        .getByLabel("Текст новости")
+        .fill("Город опубликовал обычный отчёт о ремонте дорог.");
+      await submit.click();
+      await expect(page.getByText("Уровень желтизны: Не выявлена")).toBeVisible();
+      await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Приёмов не выявлено.")).toBeVisible();
+      expect(analyzePosts).toBe(2);
+
+      // 3) Mismatch: no level card, no badge shell/aria-label, findings kept.
+      await page.getByLabel("Заголовок").fill(`${TITLE} Расхождение (e2e)`);
+      await page.getByLabel("Текст новости").fill(BODY);
+      await submit.click();
+      await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
+      await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
+      await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
+      await expect(page.locator(".result .level")).toHaveCount(0);
+      await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
+      await expect(page.locator('[aria-label*="Резервная модель"]')).toHaveCount(0);
+      await expect(page.locator(".fallback-badge")).toHaveCount(0);
+      await expect(page.getByText("Приёмов не выявлено.")).toHaveCount(0);
+      expect(analyzePosts).toBe(3);
+      if (viewport.width <= 375) {
+        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(scrollWidth).toBeLessThanOrEqual(375);
+      }
+    });
+  }
+
+  for (const [marker, explanation, hasFindings] of [
+    ["Классификаторы", /классификаторы недоступны/, true],
+    ["Поиск", /поиск находок недоступен/, false],
+    ["Цитаты", /ни одна цитата не подтвердилась дословно/, false],
+    ["Сатира", /Материал вне шкалы: это сатира, поэтому шкала новостей.*не применима/, false],
+    ["Реклама", /Материал вне шкалы: это реклама, поэтому шкала новостей.*не применима/, false],
+    [
+      "Мнение",
+      /Материал вне шкалы: это личное мнение, поэтому шкала новостей.*не применима/,
+      false,
+    ],
+  ] as const) {
+    test(`разбор без уровня показывает своё пояснение: ${marker}`, async ({ page }) => {
+      await page.goto("/");
+      await page.getByLabel("Заголовок").fill(`${TITLE} ${marker} (e2e)`);
+      await page.getByLabel("Текст новости").fill(BODY);
+      await page.getByRole("button", { name: "Разобрать" }).click();
+      await expect(page.getByText(explanation)).toBeVisible();
+      if (hasFindings) await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
+      else await expect(page.locator("blockquote")).toHaveCount(0);
+      await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
+      await expect(page.getByText("Приёмов не выявлено.")).toHaveCount(0);
+    });
+  }
+
   test("мобильный viewport: та же форма и полная находка без горизонтальной прокрутки", async ({
     page,
   }) => {
@@ -156,7 +271,7 @@ test.describe("форма разбора", () => {
 
     await title.clear();
     await submit.click();
-    await expect(page.getByText(/независимые оценки не совпали/)).toBeVisible();
+    await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
     await expect(page.locator("blockquote", { hasText: TITLE })).toHaveCount(0);
     await expect(page.locator("blockquote", { hasText: "срочно бегите покупать" })).toBeVisible();
     await expect(submit).toBeEnabled();

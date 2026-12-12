@@ -8,7 +8,12 @@
       "entry": ["src/index.ts", "test/**/*.test.ts"]
     },
     "apps/api": {
-      "entry": ["src/server.ts", "test/**/*.test.ts", "test/e2e-server.ts"],
+      "entry": [
+        "src/server.ts",
+        "scripts/evaluate-fallback.ts",
+        "test/**/*.test.ts",
+        "test/e2e-server.ts"
+      ],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "apps/web": {

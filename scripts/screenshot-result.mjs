@@ -49,23 +49,35 @@ try {
   await waitFor(`http://127.0.0.1:${WEB_PORT}/`);
 
   const browser = await chromium.launch();
+  const BODY = "Цены рухнули на один процент. Власти сказали: срочно бегите покупать запасы.";
   for (const [name, vp] of [
     ["wide", { width: 1280, height: 900 }],
     ["mobile", { width: 375, height: 667 }],
   ]) {
-    const page = await browser.newPage({ viewport: vp });
-    await page.goto(`http://127.0.0.1:${WEB_PORT}/`);
-    await page.getByLabel("Заголовок").fill("ШОК: цены рухнули");
-    await page
-      .getByLabel("Текст новости")
-      .fill("Цены рухнули на один процент. Власти сказали: срочно бегите покупать запасы.");
-    await page.getByRole("button", { name: "Разобрать" }).click();
-    await page.locator("blockquote", { hasText: "ШОК: цены рухнули" }).waitFor();
-    await page.screenshot({ path: `screenshot-${name}.png`, fullPage: true });
-    await page.close();
+    // Fallback level with the «Резервная модель» badge.
+    const fallbackPage = await browser.newPage({ viewport: vp });
+    await fallbackPage.goto(`http://127.0.0.1:${WEB_PORT}/`);
+    await fallbackPage.getByLabel("Заголовок").fill("ШОК: цены рухнули Резерв (e2e)");
+    await fallbackPage.getByLabel("Текст новости").fill(BODY);
+    await fallbackPage.getByRole("button", { name: "Разобрать" }).click();
+    await fallbackPage.getByText("Резервная модель", { exact: true }).waitFor();
+    await fallbackPage.screenshot({ path: `screenshot-fallback-${name}.png`, fullPage: true });
+    await fallbackPage.close();
+
+    // Withheld level (mismatch): findings + explanation, no level card.
+    const withheldPage = await browser.newPage({ viewport: vp });
+    await withheldPage.goto(`http://127.0.0.1:${WEB_PORT}/`);
+    await withheldPage.getByLabel("Заголовок").fill("ШОК: цены рухнули Расхождение (e2e)");
+    await withheldPage.getByLabel("Текст новости").fill(BODY);
+    await withheldPage.getByRole("button", { name: "Разобрать" }).click();
+    await withheldPage.getByText(/независимые оценки расходятся/).waitFor();
+    await withheldPage.screenshot({ path: `screenshot-withheld-${name}.png`, fullPage: true });
+    await withheldPage.close();
   }
   await browser.close();
-  console.log("captured screenshot-wide.png screenshot-mobile.png");
+  console.log(
+    "captured screenshot-fallback-wide.png screenshot-fallback-mobile.png screenshot-withheld-wide.png screenshot-withheld-mobile.png",
+  );
 } finally {
   for (const child of children) child.kill("SIGTERM");
 }

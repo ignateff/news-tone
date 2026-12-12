@@ -16,7 +16,6 @@ export type ErrorCode =
   | "payload_too_large"
   | "unsupported_media_type"
   | "internal_error"
-  | "analysis_unavailable"
   | "models_not_configured";
 
 export type ErrorIssue =

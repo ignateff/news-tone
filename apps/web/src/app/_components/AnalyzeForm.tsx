@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { apiAnalyze, type AnalyzeResult } from "../../../../../generated/sdk/client";
-import { AnalysisResult } from "./AnalysisResult";
+import { apiAnalyze } from "../../../../../generated/sdk/client";
+import { AnalysisResult, type AnalyzeResult } from "./AnalysisResult";
 
 interface FieldIssues {
   title?: string;
