@@ -292,11 +292,61 @@ export const theme = createTheme({
 });
 
 /**
+ * Rubric order of the four levels, used to key the badge variables below.
+ */
+const levelOrder = ["none", "low", "medium", "high"] as const;
+
+type LevelKey = (typeof levelOrder)[number];
+
+/**
+ * Verdict badge colours — prototype `.verdict` and its `[data-level]` overrides.
+ *
+ * This is the one pair of colours the level ramp cannot supply: the ramp value
+ * is a saturated dot/marker colour, and pairing it with its own pale tint drops
+ * the badge text below WCAG AA. The prototype therefore pairs a darker text
+ * tone with a hand-picked wash, and those pairs differ per scheme, which the
+ * single-value `colorsTuple` ramps deliberately do not. They reach components
+ * as `--news-tone-level-<level>-badge-text` / `-badge-bg` (see
+ * `cssVariablesResolver`), so no hex code is repeated outside this file.
+ */
+export const levelBadgeTokens = {
+  light: {
+    none: { text: "#11684e", background: "#def6eb" },
+    low: { text: "#805706", background: "#fff2c8" },
+    medium: { text: "#a44408", background: "#ffead8" },
+    // The prototype lets `high` fall through to `--red` on `--marked`.
+    high: { text: lightTokens.red, background: lightTokens.marked },
+  },
+  dark: {
+    none: { text: "#85e8c1", background: "#183f39" },
+    low: { text: "#ffdc76", background: "#493c23" },
+    medium: { text: "#ffbc83", background: "#543528" },
+    // Dark `--red` on dark `--marked`.
+    high: { text: darkTokens.red, background: darkTokens.marked },
+  },
+} as const satisfies Record<
+  "light" | "dark",
+  Record<LevelKey, { text: string; background: string }>
+>;
+
+/** Badge variables of one scheme, ready for the CSS variable resolver. */
+function badgeVariables(scheme: "light" | "dark"): Record<string, string> {
+  const variables: Record<string, string> = {};
+  for (const level of levelOrder) {
+    variables[`--news-tone-level-${level}-badge-text`] = levelBadgeTokens[scheme][level].text;
+    variables[`--news-tone-level-${level}-badge-bg`] = levelBadgeTokens[scheme][level].background;
+  }
+  return variables;
+}
+
+/**
  * Scheme-scoped variables Mantine cannot derive from a ramp.
  *
  * - `--news-tone-text` is the prototype's secondary body tone (`--text`,
  *   `#36445c` in light, `#d9e0ef` in dark); Mantine's `--mantine-color-text`
  *   points at `--ink` instead, so header controls use this variable.
+ * - `--news-tone-level-<level>-badge-text` / `-badge-bg` are the verdict badge
+ *   pairs from `levelBadgeTokens`.
  * - `--mantine-color-error` defaults to shade 8 in the dark scheme, which would
  *   make error text nearly invisible; the prototype's dark `--red` lives on
  *   shade 4 of the alert ramp.
@@ -308,9 +358,11 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: {
     "--news-tone-text": lightTokens.text,
+    ...badgeVariables("light"),
   },
   dark: {
     "--news-tone-text": darkTokens.text,
+    ...badgeVariables("dark"),
     "--mantine-color-error": "var(--mantine-color-red-4)",
   },
 });

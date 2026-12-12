@@ -1,0 +1,308 @@
+/*
+ * The yellowish-tone card: the dial itself, the readout inside it, and the
+ * legend and provenance row that belong to the same panel.
+ *
+ * Every value comes from `apps/web/news-tone.prototype.html` (`.gauge`, `.dial`,
+ * `.readout`, `.score`, `.verdict`, `.legend*`, `.meta`, `.withheld` and their
+ * media queries); every colour is a theme variable, so both schemes work with
+ * no per-scheme rules here.
+ */
+
+.gauge {
+  width: min(100%, 316px);
+  margin: 10px auto 28px;
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.dial {
+  width: 100%;
+  /* The ticks and the marker ring are drawn on the stroke edge, so the drawing
+     may reach past the view box without being clipped. */
+  overflow: visible;
+}
+
+.dial text {
+  font-size: 15px;
+  font-weight: 590;
+  fill: var(--mantine-color-dimmed);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.ticks {
+  stroke: var(--mantine-color-dimmed);
+  opacity: 0.52;
+  stroke-linecap: round;
+}
+
+.markerRing {
+  /* Inverted against the card instead of the prototype's fixed ink dot, so the
+     marker stays visible on the dark panel as well. */
+  fill: var(--mantine-color-text);
+  stroke: var(--mantine-color-body);
+  stroke-width: 3.5;
+}
+
+.markerDot {
+  fill: var(--mantine-color-body);
+}
+
+.readout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+/*
+ * Reserve-model state: no score, so the readout moves onto the arc's centre line
+ * and the verdict grows to fill the space the number left.
+ */
+.readout[data-with-score="false"] {
+  top: 59%;
+  transform: translateY(-50%);
+}
+
+.readout[data-with-score="false"] .verdict {
+  font-size: clamp(16px, 1.5vw, 21px);
+}
+
+.score {
+  font-size: clamp(54px, 5vw, 66px);
+  font-weight: 690;
+  line-height: 1;
+  letter-spacing: -0.065em;
+  color: var(--mantine-color-text);
+}
+
+.verdict {
+  border-radius: 24px;
+  padding: 5px 15px;
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.4;
+}
+
+/* Badge pairs from `theme.ts` (`levelBadgeTokens`); `high` is the prototype's
+   default pair, so it needs no fallthrough rule of its own. */
+.verdict[data-level="none"] {
+  color: var(--news-tone-level-none-badge-text);
+  background: var(--news-tone-level-none-badge-bg);
+}
+
+.verdict[data-level="low"] {
+  color: var(--news-tone-level-low-badge-text);
+  background: var(--news-tone-level-low-badge-bg);
+}
+
+.verdict[data-level="medium"] {
+  color: var(--news-tone-level-medium-badge-text);
+  background: var(--news-tone-level-medium-badge-bg);
+}
+
+.verdict[data-level="high"] {
+  color: var(--news-tone-level-high-badge-text);
+  background: var(--news-tone-level-high-badge-bg);
+}
+
+.legend {
+  margin: 4px 0 17px;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+  list-style: none;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 21px;
+  color: var(--news-tone-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legendDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.legendDot[data-level="none"] {
+  background: var(--mantine-color-level-none-6);
+}
+
+.legendDot[data-level="low"] {
+  background: var(--mantine-color-level-low-6);
+}
+
+.legendDot[data-level="medium"] {
+  background: var(--mantine-color-level-medium-6);
+}
+
+.legendDot[data-level="high"] {
+  background: var(--mantine-color-level-high-6);
+}
+
+.legendShare {
+  margin-left: auto;
+  font-weight: 550;
+  color: var(--mantine-color-dimmed);
+}
+
+/* The published level is the one row that reads as part of the verdict. */
+.legendItem[data-active="true"],
+.legendItem[data-active="true"] .legendShare {
+  font-weight: 640;
+  color: var(--mantine-color-text);
+}
+
+.meta {
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding: 17px 0 20px;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+
+.metaModel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metaValue {
+  font-weight: 600;
+  color: var(--news-tone-text);
+}
+
+.withheld {
+  text-align: center;
+  padding: 32px 0 24px;
+  color: var(--mantine-color-dimmed);
+  font-size: 15px;
+}
+
+.withheldIcon {
+  width: 40px;
+  height: 40px;
+  margin: auto;
+  color: var(--mantine-color-dimmed);
+}
+
+.withheldTitle {
+  margin: 14px 0 8px;
+  color: var(--mantine-color-text);
+}
+
+@media (min-width: 51.875em) and (max-height: 930px) {
+  .gauge {
+    margin-block: 4px 20px;
+  }
+}
+
+@media (min-width: 51.875em) and (max-height: 830px) {
+  .gauge {
+    max-width: 282px;
+    margin-block: 0 16px;
+  }
+
+  .readout {
+    gap: 8px;
+  }
+
+  .score {
+    font-size: 56px;
+  }
+
+  .legend {
+    margin-bottom: 12px;
+  }
+
+  .meta {
+    padding: 12px 0 15px;
+  }
+}
+
+@media (max-width: 65.625em) {
+  .readout {
+    gap: 6px;
+  }
+
+  .score {
+    font-size: 5vw;
+  }
+
+  .verdict {
+    font-size: 14px;
+    padding: 4px 11px;
+  }
+
+  .meta {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 45em) {
+  .gauge {
+    max-width: 274px;
+    margin: 4px auto 16px;
+  }
+
+  .score {
+    font-size: clamp(42px, 14vw, 56px);
+  }
+
+  .verdict {
+    font-size: 15px;
+  }
+
+  .legend {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 20px;
+    row-gap: 6px;
+    margin: 0 0 12px;
+  }
+
+  .legendItem {
+    font-size: 13px;
+    gap: 6px;
+  }
+
+  .legendDot {
+    width: 8px;
+    height: 8px;
+  }
+}
+
+@media (max-width: 24.375em) {
+  .legend {
+    column-gap: 12px;
+  }
+
+  .legendItem {
+    font-size: 12px;
+  }
+
+  .meta {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 21.875em) {
+  .legend {
+    grid-template-columns: 1fr;
+  }
+
+  .verdict {
+    font-size: 13px;
+  }
+}

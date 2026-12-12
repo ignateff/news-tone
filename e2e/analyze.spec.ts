@@ -29,6 +29,11 @@ async function expectClickbaitFinding(page: Page) {
   await expect(finding.getByText(EXPLANATION)).toBeVisible();
 }
 
+/** The published level as plain text in the gauge card (KB-019). */
+function levelVerdict(page: Page) {
+  return page.locator('[data-card="meter"] [data-gauge="verdict"]');
+}
+
 /**
  * KB-011: the ordinary material is classified by the real Jev adapter over the
  * e2e server's substituted transport, which answers with the indexed
@@ -42,10 +47,10 @@ async function expectClickbaitFinding(page: Page) {
  */
 async function expectPrimaryJevResult(page: Page, response: Response) {
   await expectClickbaitFinding(page);
-  await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+  await expect(levelVerdict(page)).toHaveText("Умеренная");
   await expect(page.getByText("Модель: jev-1.14")).toBeVisible();
-  // Leftover shell of the badge must not survive on a primary result.
-  await expect(page.locator(".fallback-badge")).toHaveCount(0);
+  // A primary result carries no reserve-model mark of any kind.
+  await expect(page.locator('[data-meta="fallback"]')).toHaveCount(0);
   await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
   await expect(page.locator('[aria-label*="Резервная модель"]')).toHaveCount(0);
 
@@ -132,6 +137,10 @@ test.describe("форма разбора", () => {
     await page.getByRole("button", { name: "Разобрать" }).click();
     const received = await expectPrimaryJevResult(page, response);
     await privacy.check(received);
+    // Every confirmed technique is one chip above the findings, and the
+    // findings the server could not quote are counted out loud.
+    await expectTechniqueChips(page);
+    await expect(page.locator(".rejected-note")).toContainText("Отсеяно находок");
     // Visual evidence for KB-011: the primary level without a reserve badge.
     await page.screenshot({ path: "test-results/kb-011-primary-wide.png", fullPage: true });
   });
@@ -149,7 +158,7 @@ test.describe("форма разбора", () => {
     });
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
-    await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+    await expect(levelVerdict(page)).toHaveText("Умеренная");
     await expect(page.getByText("Резервная модель", { exact: true })).toBeVisible();
     await expect(page.getByText("Модель: qwen3.8-flash")).toBeVisible();
     expect(analyzePosts).toBe(1);
@@ -162,8 +171,8 @@ test.describe("форма разбора", () => {
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
     await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
-    await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
-    await expect(page.locator(".result .level")).toHaveCount(0);
+    await expect(levelVerdict(page)).toHaveCount(0);
+    await expect(page.locator('section.result [data-card="meter"]')).toHaveCount(0);
     await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Приёмы не выявлены")).toHaveCount(0);
     const labelled = page.locator('[aria-label*="Резервная модель"]');
@@ -189,7 +198,7 @@ test.describe("форма разбора", () => {
       // 1) Fallback level: badge + model + verbatim quote.
       await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Резерв (e2e)`);
       await submit.click();
-      await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+      await expect(levelVerdict(page)).toHaveText("Умеренная");
       await expect(page.getByText("Резервная модель", { exact: true })).toBeVisible();
       await expect(page.getByText("Модель: qwen3.8-flash")).toBeVisible();
       await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
@@ -204,7 +213,7 @@ test.describe("форма разбора", () => {
         .getByLabel("Текст новости", { exact: true })
         .fill("Город опубликовал обычный отчёт о ремонте дорог.");
       await submit.click();
-      await expect(page.getByText("Уровень желтизны: Не выявлена")).toBeVisible();
+      await expect(levelVerdict(page)).toHaveText("Не выявлена");
       await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
       await expect(page.getByText("Приёмы не выявлены")).toBeVisible();
       expect(analyzePosts).toBe(2);
@@ -216,11 +225,11 @@ test.describe("форма разбора", () => {
       await submit.click();
       await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
       await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
-      await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
-      await expect(page.locator(".result .level")).toHaveCount(0);
+      await expect(levelVerdict(page)).toHaveCount(0);
+      await expect(page.locator('section.result [data-card="meter"]')).toHaveCount(0);
       await expect(page.getByText("Резервная модель", { exact: true })).toHaveCount(0);
       await expect(page.locator('[aria-label*="Резервная модель"]')).toHaveCount(0);
-      await expect(page.locator(".fallback-badge")).toHaveCount(0);
+      await expect(page.locator('[data-meta="fallback"]')).toHaveCount(0);
       await expect(page.getByText("Приёмы не выявлены")).toHaveCount(0);
       expect(analyzePosts).toBe(3);
       if (viewport.width <= 375) {
@@ -250,7 +259,7 @@ test.describe("форма разбора", () => {
       await expect(page.getByText(explanation)).toBeVisible();
       if (hasFindings) await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
       else await expect(page.locator("blockquote")).toHaveCount(0);
-      await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
+      await expect(levelVerdict(page)).toHaveCount(0);
       await expect(page.getByText("Приёмы не выявлены")).toHaveCount(0);
     });
   }
@@ -475,7 +484,7 @@ test.describe("форма разбора", () => {
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: "ШОК: цены рухнули" })).toBeVisible();
     await expect(page.getByText(/нужен текст новости/)).toBeVisible();
-    await expect(page.getByText(/Уровень желтизны:/)).toHaveCount(0);
+    await expect(levelVerdict(page)).toHaveCount(0);
   });
 
   test("медленный разбор проходит через прокси, блокирует отправку и заменяется новым", async ({
@@ -520,7 +529,7 @@ test.describe("форма разбора", () => {
     await bodyField(page).fill(BODY);
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: "ШОК: цены рухнули" })).toBeVisible();
-    await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
+    await expect(levelVerdict(page)).toHaveText("Умеренная");
   });
 });
 
@@ -732,74 +741,6 @@ test.describe("сообщения о квоте", () => {
   });
 });
 
-/**
- * KB-014 colour scale. The palette lives in `globals.css`, so these helpers
- * relate the rendered colours to each other (level accent == active segment ==
- * score == quote border) instead of pinning hex values that the palette is
- * free to change.
- */
-function channels(color: string): number[] {
-  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  expect(match, `unexpected colour: ${color}`).toBeTruthy();
-  return match!.slice(1, 4).map(Number);
-}
-
-function isGrey(color: string): boolean {
-  const values = channels(color);
-  return Math.max(...values) - Math.min(...values) <= 8;
-}
-
-async function levelAccent(page: Page): Promise<string> {
-  return page.locator(".level-name").evaluate((el) => getComputedStyle(el).color);
-}
-
-/** The four segments, their percents and the guarantee that each is distinct. */
-async function expectScaleSegments(page: Page, percents: number[] | null) {
-  const segments = page.locator(".scale-segment");
-  await expect(segments).toHaveCount(4);
-  const texts = (await segments.allInnerTexts()).map((text) => text.trim());
-  if (percents) {
-    expect(texts.map((text) => Number(text.replace("%", "")))).toEqual(percents);
-    expect(percents.reduce((sum, value) => sum + value, 0)).toBe(100);
-  } else {
-    // The reserve model publishes no numbers, so the segments stay empty.
-    expect(texts).toEqual(["", "", "", ""]);
-  }
-  const colours = await segments.evaluateAll((els) =>
-    els.map((el) => getComputedStyle(el).backgroundColor),
-  );
-  expect(new Set(colours).size).toBe(4);
-  return { segments, colours };
-}
-
-/** The marker sits at score / 3 across the track. */
-async function expectMarkerAtScore(page: Page, score: number) {
-  const marker = page.locator(".scale-marker");
-  await expect(marker).toHaveCount(1);
-  const trackBox = await page.locator(".scale-track").boundingBox();
-  const markerBox = await marker.boundingBox();
-  expect(trackBox && markerBox).toBeTruthy();
-  const expected = trackBox!.x + (trackBox!.width * score) / 3;
-  expect(Math.abs(markerBox!.x + markerBox!.width / 2 - expected)).toBeLessThanOrEqual(3);
-}
-
-/** Full captions on a wide screen, short captions on a narrow one. */
-async function expectCaptionSet(page: Page, isNarrow: boolean) {
-  expect((await page.locator(".scale-caption-full").allInnerTexts()).map((t) => t.trim())).toEqual([
-    "Не выявлена",
-    "Низкая",
-    "Умеренная",
-    "Высокая",
-  ]);
-  expect((await page.locator(".scale-caption-short").allInnerTexts()).map((t) => t.trim())).toEqual(
-    ["Не выявл.", "Низкая", "Умерен.", "Высокая"],
-  );
-  expect(await page.locator(".scale-caption-full").first().isVisible()).toBe(!isNarrow);
-  expect(await page.locator(".scale-caption-short").first().isVisible()).toBe(isNarrow);
-  await expect(page.locator(".scale-caption.is-active")).toHaveCount(1);
-  expect(await page.locator(".scale-caption.is-active").textContent()).toContain("Умеренная");
-}
-
 /** Chips precede the findings, name each technique and count its findings. */
 async function expectTechniqueChips(page: Page) {
   const chips = page.locator(".chip");
@@ -815,186 +756,6 @@ async function expectTechniqueChips(page: Page) {
   const findingBox = await clickbaitFinding(page).boundingBox();
   expect(chipsBox!.y).toBeLessThan(findingBox!.y);
 }
-
-test.describe("визуализация уровня (KB-014)", () => {
-  for (const [name, viewport] of [
-    ["wide", { width: 1280, height: 900 }],
-    ["narrow", { width: 375, height: 667 }],
-  ] as const) {
-    test(`основная модель: score, уверенность и сегменты с процентами (${name})`, async ({
-      page,
-    }) => {
-      const isNarrow = viewport.width <= 375;
-      await page.setViewportSize(viewport);
-      await page.goto("/");
-      await page.getByLabel("Заголовок").fill(TITLE);
-      await page.getByLabel("Текст новости").fill(BODY);
-      const response = page.waitForResponse(
-        (r) => new URL(r.url()).pathname === "/api/analyze" && r.request().method() === "POST",
-      );
-      await page.getByRole("button", { name: "Разобрать" }).click();
-      await expectClickbaitFinding(page);
-
-      // The response carries the numbers the block renders.
-      expect((await (await response).json()).metrics).toEqual({
-        score: 2.1,
-        distribution: [0.05, 0.15, 0.7, 0.1],
-        confidence: 0.9,
-      });
-
-      // Level, score and confidence are readable text, not colour alone.
-      await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
-      await expect(page.locator(".level-score")).toHaveText("70");
-      await expect(page.locator(".level-confidence")).toHaveText("уверенность Jev 90%");
-      await expect(page.locator(".classifier-model")).toHaveText("Модель: jev-1.14");
-      await expect(page.locator(".fallback-badge")).toHaveCount(0);
-
-      // 5 + 15 + 70 + 10 exactly, the active segment is the orange one.
-      const { segments, colours } = await expectScaleSegments(page, [5, 15, 70, 10]);
-      const accent = await levelAccent(page);
-      await expect(segments.nth(2)).toHaveClass(/is-active/);
-      expect(colours[2]).toBe(accent);
-      expect(await page.locator(".level-score").evaluate((el) => getComputedStyle(el).color)).toBe(
-        accent,
-      );
-      expect(
-        await page
-          .locator(".finding blockquote")
-          .first()
-          .evaluate((el) => getComputedStyle(el).borderLeftColor),
-      ).toBe(accent);
-      const opacities = await segments.evaluateAll((els) =>
-        els.map((el) => Number(getComputedStyle(el).opacity)),
-      );
-      expect(opacities[2]).toBe(1);
-      expect(opacities.filter((value) => value < 1)).toHaveLength(3);
-      await expectMarkerAtScore(page, 2.1);
-      await expectCaptionSet(page, isNarrow);
-
-      // The scale is decorative; the same numbers are still announced.
-      await expect(page.locator(".sr-only")).toContainText("Умеренная — 70%");
-      await expect(page.locator(".scale")).toHaveAttribute("aria-hidden", "true");
-
-      await expectTechniqueChips(page);
-      await expect(page.locator(".rejected-note")).toContainText("Отсеяно находок");
-
-      if (isNarrow) {
-        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-        expect(scrollWidth).toBeLessThanOrEqual(375);
-      }
-      await page.screenshot({
-        path: `test-results/kb-014-primary-${name}.png`,
-        fullPage: true,
-      });
-    });
-  }
-
-  for (const [name, viewport] of [
-    ["wide", { width: 1280, height: 900 }],
-    ["narrow", { width: 375, height: 667 }],
-  ] as const) {
-    test(`резервная модель: та же шкала без чисел и отдельный бейдж (${name})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.goto("/");
-      await page.getByLabel("Заголовок").fill(`${TITLE} Резерв (e2e)`);
-      await page.getByLabel("Текст новости").fill(BODY);
-      const response = page.waitForResponse(
-        (r) => new URL(r.url()).pathname === "/api/analyze" && r.request().method() === "POST",
-      );
-      await page.getByRole("button", { name: "Разобрать" }).click();
-      await expectClickbaitFinding(page);
-
-      expect((await (await response).json()).metrics).toBeNull();
-
-      await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
-      await expect(page.getByText("Резервная модель", { exact: true })).toBeVisible();
-      await expect(page.locator(".fallback-badge")).toBeVisible();
-      await expect(page.locator(".classifier-model")).toHaveText("Модель: qwen3.8-flash");
-      // No score, no confidence, no percents: the reserve reports a level only.
-      await expect(page.locator(".level-score")).toHaveCount(0);
-      await expect(page.locator(".level-confidence")).toHaveCount(0);
-      await expect(page.locator(".scale-marker")).toHaveCount(0);
-      const { segments, colours } = await expectScaleSegments(page, null);
-      await expect(segments.nth(2)).toHaveClass(/is-active/);
-      expect(colours[2]).toBe(await levelAccent(page));
-      await expect(page.locator(".sr-only")).toHaveCount(0);
-      await expectTechniqueChips(page);
-      if (viewport.width <= 375) {
-        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-        expect(scrollWidth).toBeLessThanOrEqual(375);
-      }
-      await page.screenshot({ path: `test-results/kb-014-fallback-${name}.png`, fullPage: true });
-    });
-  }
-
-  test("уровень none: зелёный акцент и строка об отсутствии приёмов", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto("/");
-    await page.getByLabel("Заголовок").fill(`${TITLE} Нейтрально (e2e)`);
-    await page.getByLabel("Текст новости").fill("Город опубликовал обычный отчёт о ремонте дорог.");
-    await page.getByRole("button", { name: "Разобрать" }).click();
-
-    await expect(page.getByText("Уровень желтизны: Не выявлена")).toBeVisible();
-    await expect(page.locator(".level-score")).toHaveText("3");
-    await expect(page.locator(".no-findings")).toHaveText("Приёмы не выявлены");
-    await expect(page.locator(".chip")).toHaveCount(0);
-    const { segments, colours } = await expectScaleSegments(page, [90, 5, 3, 2]);
-    await expect(segments.nth(0)).toHaveClass(/is-active/);
-    expect(colours[0]).toBe(await levelAccent(page));
-    await expectMarkerAtScore(page, 0.1);
-    await expect(page.locator(".scale-caption-short").first()).toBeVisible();
-  });
-
-  for (const [name, viewport] of [
-    ["wide", { width: 1280, height: 900 }],
-    ["narrow", { width: 375, height: 667 }],
-  ] as const) {
-    test(`непредставленный уровень: серый блок без шкалы, score и модели (${name})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.goto("/");
-      await page.getByLabel("Заголовок").fill(`${TITLE} Расхождение (e2e)`);
-      await page.getByLabel("Текст новости").fill(BODY);
-      await page.getByRole("button", { name: "Разобрать" }).click();
-
-      await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
-      const result = page.locator(".result");
-      await expect(result).toHaveAttribute("data-level", "withheld");
-      await expect(page.locator(".level")).toHaveCount(0);
-      await expect(page.locator(".scale")).toHaveCount(0);
-      await expect(page.locator(".level-score")).toHaveCount(0);
-      await expect(page.locator(".classifier-model")).toHaveCount(0);
-      await expect(page.locator(".fallback-badge")).toHaveCount(0);
-      await expect(page.locator(".scale-caption")).toHaveCount(0);
-
-      // Neutral grey, never the green of a rated "none".
-      const noteColor = await page
-        .locator(".no-level")
-        .evaluate((el) => getComputedStyle(el).color);
-      const borderColor = await page
-        .locator(".no-level")
-        .evaluate((el) => getComputedStyle(el).borderLeftColor);
-      expect(isGrey(noteColor)).toBe(true);
-      expect(isGrey(borderColor)).toBe(true);
-      expect(
-        await page
-          .locator(".finding blockquote")
-          .first()
-          .evaluate((el) => getComputedStyle(el).borderLeftColor),
-      ).toBe(borderColor);
-      // Findings and their summary survive a withheld level.
-      await expectTechniqueChips(page);
-      if (viewport.width <= 375) {
-        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-        expect(scrollWidth).toBeLessThanOrEqual(375);
-      }
-      await page.screenshot({ path: `test-results/kb-014-withheld-${name}.png`, fullPage: true });
-    });
-  }
-});
 
 // The field-clear × buttons come from KB-015; the form-wide clear still asks
 // first, now in a Mantine `Modal`, and then resets everything.

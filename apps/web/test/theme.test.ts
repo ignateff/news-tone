@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { DEFAULT_THEME, defaultCssVariablesResolver, mergeMantineTheme } from "@mantine/core";
 import { describe, expect, it } from "vitest";
-import { cssVariablesResolver, darkTokens, lightTokens, theme } from "../src/app/theme";
+import {
+  cssVariablesResolver,
+  darkTokens,
+  levelBadgeTokens,
+  lightTokens,
+  theme,
+} from "../src/app/theme";
 
 /** The theme as Mantine actually applies it: overrides merged onto the defaults. */
 const resolved = mergeMantineTheme(DEFAULT_THEME, theme);
@@ -87,6 +93,23 @@ describe("palette", () => {
     expect(resolved.colors["level-high"]).toEqual(["#ff5058", ...Array(9).fill("#ff5058")]);
   });
 
+  it("keeps the prototype verdict badge pairs per scheme", () => {
+    expect(levelBadgeTokens).toEqual({
+      light: {
+        none: { text: "#11684e", background: "#def6eb" },
+        low: { text: "#805706", background: "#fff2c8" },
+        medium: { text: "#a44408", background: "#ffead8" },
+        high: { text: "#d82c40", background: "#ffeef0" },
+      },
+      dark: {
+        none: { text: "#85e8c1", background: "#183f39" },
+        low: { text: "#ffdc76", background: "#493c23" },
+        medium: { text: "#ffbc83", background: "#543528" },
+        high: { text: "#ff939a", background: "#502a37" },
+      },
+    });
+  });
+
   it("uses the prototype ink and paper for body text and background", () => {
     expect(resolved.white).toBe("#ffffff");
     expect(resolved.black).toBe("#172136");
@@ -142,6 +165,25 @@ describe("CSS variable mapping", () => {
     expect(providerVariables.dark["--news-tone-text"]).toBe("#d9e0ef");
     expect(providerVariables.dark["--mantine-color-error"]).toBe("var(--mantine-color-red-4)");
     expect(providerVariables.light["--mantine-color-error"]).toBeUndefined();
+  });
+
+  it("exposes the verdict badge colours of both schemes", () => {
+    const providerVariables = cssVariablesResolver(resolved);
+
+    for (const level of ["none", "low", "medium", "high"] as const) {
+      expect(providerVariables.light[`--news-tone-level-${level}-badge-text`]).toBe(
+        levelBadgeTokens.light[level].text,
+      );
+      expect(providerVariables.light[`--news-tone-level-${level}-badge-bg`]).toBe(
+        levelBadgeTokens.light[level].background,
+      );
+      expect(providerVariables.dark[`--news-tone-level-${level}-badge-text`]).toBe(
+        levelBadgeTokens.dark[level].text,
+      );
+      expect(providerVariables.dark[`--news-tone-level-${level}-badge-bg`]).toBe(
+        levelBadgeTokens.dark[level].background,
+      );
+    }
   });
 });
 

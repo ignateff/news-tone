@@ -325,7 +325,9 @@ test.describe("карточка исходной новости", () => {
     await expect(card.locator("p")).toHaveText(NEUTRAL_BODY);
     await expect(card.getByRole("heading", { name: TITLE })).toHaveCount(0);
     // Both the card and the result follow the new analysis.
-    await expect(page.getByText("Уровень желтизны: Не выявлена")).toBeVisible();
+    await expect(page.locator('[data-card="meter"] [data-gauge="verdict"]')).toHaveText(
+      "Не выявлена",
+    );
     await expect(page.locator("blockquote", { hasText: TITLE })).toHaveCount(0);
     await expect(previousResultHeading(page)).toHaveCount(0);
     await expect(submitButton(page)).toHaveCount(0);
