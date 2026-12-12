@@ -174,6 +174,37 @@ model ModelsNotConfiguredError {
   issues: InvalidInputIssue[];
 }
 
+@doc("503: допуск платных разборов недоступен — конфигурация квот или хранилище счётчиков не годятся. Срок восстановления не обещается.")
+model AnalysisAdmissionUnavailableError {
+  @statusCode
+  _: 503;
+  code: "analysis-admission-unavailable";
+  message: string;
+  @maxItems(0)
+  issues: InvalidInputIssue[];
+}
+
+@doc("Причина отказа допуска по квоте или дневному потолку расходов.")
+enum QuotaErrorCode {
+  ipDailyLimit: "ip-daily-limit",
+  ipCooldown: "ip-cooldown",
+  dailyBudgetExhausted: "daily-budget-exhausted",
+}
+
+@doc("429: исчерпана квота IP или дневной потолок расходов. Модели не вызывались.")
+model QuotaExceededError {
+  @statusCode
+  _: 429;
+  @doc("Целое положительное число секунд до следующей допустимой попытки (не дата).")
+  @header("Retry-After")
+  @pattern("^[1-9][0-9]*$")
+  retryAfter: string;
+  code: QuotaErrorCode;
+  message: string;
+  @maxItems(0)
+  issues: InvalidInputIssue[];
+}
+
 @doc("Запрос с обязательным заголовком: хотя бы одна непробельная строка. Сырое тело ≤ 48 000 байт.")
 model AnalyzeRequestTitleRequired {
   @maxLength(400)
@@ -204,5 +235,5 @@ interface Api {
   @route("/analyze")
   analyze(
     @body body: AnalyzeRequest,
-  ): AnalyzeResult | InvalidInputError | PayloadTooLargeError | UnsupportedMediaTypeError | InternalError | ModelsNotConfiguredError;
+  ): AnalyzeResult | InvalidInputError | PayloadTooLargeError | UnsupportedMediaTypeError | QuotaExceededError | InternalError | ModelsNotConfiguredError | AnalysisAdmissionUnavailableError;
 }

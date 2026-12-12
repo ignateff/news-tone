@@ -73,6 +73,15 @@ button[type="submit"]:disabled {
   padding: 0.75rem 1rem;
   margin: 1rem 0;
 }
+.alert-info {
+  background: #eef2fb;
+  border-color: #1a56db;
+}
+.alert-detail {
+  font-size: 0.9rem;
+  margin-top: 0.35rem;
+  opacity: 0.85;
+}
 .result {
   background: #fff;
   border: 1px solid #d8d8d1;

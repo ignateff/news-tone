@@ -4,6 +4,51 @@
  * News Tone API
  * OpenAPI spec version: 0.0.0
  */
+export type AnalysisAdmissionUnavailableErrorCode = typeof AnalysisAdmissionUnavailableErrorCode[keyof typeof AnalysisAdmissionUnavailableErrorCode];
+
+
+export const AnalysisAdmissionUnavailableErrorCode = {
+  'analysis-admission-unavailable': 'analysis-admission-unavailable',
+} as const;
+
+export type IssueField = typeof IssueField[keyof typeof IssueField];
+
+
+export const IssueField = {
+  title: 'title',
+  body: 'body',
+  request: 'request',
+} as const;
+
+export type InvalidInputIssueCode = typeof InvalidInputIssueCode[keyof typeof InvalidInputIssueCode];
+
+
+export const InvalidInputIssueCode = {
+  required: 'required',
+  too_long: 'too_long',
+  invalid_type: 'invalid_type',
+  invalid_json: 'invalid_json',
+  invalid_shape: 'invalid_shape',
+} as const;
+
+export interface InvalidInputIssue {
+  field: IssueField;
+  code: InvalidInputIssueCode;
+  message: string;
+  [key: string]: unknown;
+}
+
+/**
+ * 503: допуск платных разборов недоступен — конфигурация квот или хранилище счётчиков не годятся. Срок восстановления не обещается.
+ */
+export interface AnalysisAdmissionUnavailableError {
+  code: AnalysisAdmissionUnavailableErrorCode;
+  message: string;
+  /** @maxItems 0 */
+  issues: InvalidInputIssue[];
+  [key: string]: unknown;
+}
+
 /**
  * Запрос с обязательным текстом: хотя бы одна непробельная строка. Сырое тело ≤ 48 000 байт.
  */
@@ -102,33 +147,6 @@ export type InternalErrorCode = typeof InternalErrorCode[keyof typeof InternalEr
 export const InternalErrorCode = {
   internal_error: 'internal_error',
 } as const;
-
-export type IssueField = typeof IssueField[keyof typeof IssueField];
-
-
-export const IssueField = {
-  title: 'title',
-  body: 'body',
-  request: 'request',
-} as const;
-
-export type InvalidInputIssueCode = typeof InvalidInputIssueCode[keyof typeof InvalidInputIssueCode];
-
-
-export const InvalidInputIssueCode = {
-  required: 'required',
-  too_long: 'too_long',
-  invalid_type: 'invalid_type',
-  invalid_json: 'invalid_json',
-  invalid_shape: 'invalid_shape',
-} as const;
-
-export interface InvalidInputIssue {
-  field: IssueField;
-  code: InvalidInputIssueCode;
-  message: string;
-  [key: string]: unknown;
-}
 
 /**
  * 500: внутренняя ошибка
@@ -238,6 +256,29 @@ export interface PayloadTooLargeError {
   code: PayloadTooLargeErrorCode;
   message: string;
   issues: PayloadTooLargeIssue[];
+  [key: string]: unknown;
+}
+
+/**
+ * Причина отказа допуска по квоте или дневному потолку расходов.
+ */
+export type QuotaErrorCode = typeof QuotaErrorCode[keyof typeof QuotaErrorCode];
+
+
+export const QuotaErrorCode = {
+  'ip-daily-limit': 'ip-daily-limit',
+  'ip-cooldown': 'ip-cooldown',
+  'daily-budget-exhausted': 'daily-budget-exhausted',
+} as const;
+
+/**
+ * 429: исчерпана квота IP или дневной потолок расходов. Модели не вызывались.
+ */
+export interface QuotaExceededError {
+  code: QuotaErrorCode;
+  message: string;
+  /** @maxItems 0 */
+  issues: InvalidInputIssue[];
   [key: string]: unknown;
 }
 
@@ -372,20 +413,25 @@ export type apiAnalyzeResponse415 = {
   status: 415
 }
 
+export type apiAnalyzeResponse429 = {
+  data: QuotaExceededError
+  status: 429
+}
+
 export type apiAnalyzeResponse500 = {
   data: InternalError
   status: 500
 }
 
 export type apiAnalyzeResponse503 = {
-  data: ModelsNotConfiguredError
+  data: ModelsNotConfiguredError | AnalysisAdmissionUnavailableError
   status: 503
 }
 
 export type apiAnalyzeResponseSuccess = (apiAnalyzeResponse200) & {
   headers: Headers;
 };
-export type apiAnalyzeResponseError = (apiAnalyzeResponse400 | apiAnalyzeResponse413 | apiAnalyzeResponse415 | apiAnalyzeResponse500 | apiAnalyzeResponse503) & {
+export type apiAnalyzeResponseError = (apiAnalyzeResponse400 | apiAnalyzeResponse413 | apiAnalyzeResponse415 | apiAnalyzeResponse429 | apiAnalyzeResponse500 | apiAnalyzeResponse503) & {
   headers: Headers;
 };
 

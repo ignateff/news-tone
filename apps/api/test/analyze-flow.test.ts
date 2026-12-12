@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { analyze } from "../src/analyze.js";
-import { buildApp } from "../src/app.js";
+import { buildTestApp } from "./app-fixture.js";
 import type { ModelAdapters } from "../src/models/index.js";
 
 const SAMPLE = { title: "Новость о парке", body: "Город закрыл вход. Это провал." };
@@ -261,7 +261,7 @@ describe("analyze() fallback ordering, timeouts and cancellation", () => {
         return jev.promise;
       }),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     try {
       const pending = app.inject({ method: "POST", url: "/api/analyze", payload: SAMPLE });
       await started.promise;

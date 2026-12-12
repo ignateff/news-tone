@@ -1,19 +1,92 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import { analyze } from "./analyze.js";
+import { parseAdmissionConfig, type AdmissionConfig } from "./admission/config.js";
+import { isTrustedProxyAddress, quotaKeyForIp, resolveClientIp } from "./admission/client-ip.js";
+import {
+  openSqliteAdmission,
+  type AdmissionFailure,
+  type SqliteAdmission,
+} from "./admission/sqlite-admission.js";
+import {
+  minimumReserveMicroUsd,
+  OPENCODE_GO_COST_PROFILE,
+  type OperationCostProfile,
+} from "./models/cost-profile.js";
 import type { ModelAdapters } from "./models/index.js";
+import { OPENCODE_GO_OPERATIONS } from "./models/opencode-go.js";
 import {
   analyzeResponseSchema,
   healthResponseSchema,
   internalErrorSchema,
   invalidInputErrorSchema,
-  modelsNotConfiguredErrorSchema,
   payloadTooLargeErrorSchema,
+  quotaExceededErrorSchema,
+  serviceUnavailableErrorSchema,
   unsupportedMediaTypeErrorSchema,
 } from "./http/schemas.js";
 import { errorDto, HttpError, validateAnalyzeInput } from "./http/validate.js";
 
+/** Reads the admission diagnostics decorated onto an app built by `buildApp`. */
+export function admissionDiagnosticsOf(app: FastifyInstance): AdmissionDiagnostics {
+  return (
+    app as FastifyInstance & { admissionDiagnostics: () => AdmissionDiagnostics }
+  ).admissionDiagnostics();
+}
+
+/** Cancellation handle for one request: one signal plus its listener cleanup. */
+interface Cancellation {
+  readonly signal: AbortSignal;
+  cleanup(): void;
+}
+
+/**
+ * Builds the cancellation handle for a request. The default derives it from the
+ * unfinished response (a client disconnect); tests inject a controlled source to
+ * prove both orderings of cancellation against the admission COMMIT.
+ */
+type CancellationSource = (
+  request: Parameters<typeof responseCloseSignal>[0],
+  reply: Parameters<typeof responseCloseSignal>[1],
+) => Cancellation;
+
 export interface BuildAppOptions {
   models: ModelAdapters | null;
+  /** Process environment; defaults to `process.env`. */
+  env?: Readonly<Record<string, string | undefined>>;
+  /** Millisecond clock for the admission gate; defaults to `Date.now`. */
+  clock?: () => number;
+  /** Cost table backing the minimum reserve; defaults to the OpenCode Go profile. */
+  costProfile?: OperationCostProfile;
+  /** Per-request cancellation source; defaults to the response-close signal. */
+  cancellation?: CancellationSource;
+}
+
+/** Internal admission diagnostics, exposed for tests and operational logging. */
+export interface AdmissionDiagnostics {
+  readonly mode: AdmissionConfig["mode"];
+  readonly configIssue: string | null;
+  readonly lastFailure: AdmissionFailure | null;
+}
+
+const ADMISSION_UNAVAILABLE_MESSAGE =
+  "Разбор временно недоступен. Попробуйте позже или сообщите администратору.";
+
+const QUOTA_MESSAGES = {
+  "ip-daily-limit": "Исчерпан дневной лимит разборов для этого адреса.",
+  "ip-cooldown": "Слишком частая отправка. Подождите немного и повторите.",
+  "daily-budget-exhausted": "Дневной лимит сервиса исчерпан. Попробуйте завтра.",
+} as const;
+
+/**
+ * The gate cannot decide whether this request may be billed, so it is refused
+ * before any model call. The body stays generic on purpose: no environment
+ * variables, filesystem paths, SQLite codes or recovery promises.
+ */
+function sendAdmissionUnavailable(reply: FastifyReply) {
+  return reply
+    .status(503)
+    .header("Cache-Control", "no-store")
+    .send(errorDto("analysis-admission-unavailable", ADMISSION_UNAVAILABLE_MESSAGE));
 }
 
 /**
@@ -44,7 +117,56 @@ function responseCloseSignal(
 }
 
 export function buildApp(opts: BuildAppOptions) {
-  const app = Fastify({ logger: false, bodyLimit: 48_000 });
+  const env = opts.env ?? process.env;
+  const clock = opts.clock ?? Date.now;
+  const costProfile = opts.costProfile ?? OPENCODE_GO_COST_PROFILE;
+  // The adapter set declares the paid operations it can run on the wire; the
+  // reserve is only usable when the cost profile prices exactly that set, so a
+  // drifted endpoint, model or attempt cap closes the gate instead of
+  // under-reserving. The production default is the full OpenCode Go set.
+  const operations = opts.models === null ? OPENCODE_GO_OPERATIONS : opts.models.operations;
+  const minimumReserve = minimumReserveMicroUsd(costProfile, operations);
+  const config = parseAdmissionConfig(env, minimumReserve);
+  const trustedProxies = config.mode === "enabled" ? config.trustedProxies : [];
+  const opened =
+    config.mode === "enabled"
+      ? openSqliteAdmission({
+          path: config.sqlitePath,
+          dailyBudgetMicroUsd: config.dailyBudgetMicroUsd,
+        })
+      : null;
+  const admission: SqliteAdmission | null = opened !== null && opened.ok ? opened.admission : null;
+  const openFailure: AdmissionFailure | null =
+    opened !== null && !opened.ok ? opened.failure : null;
+  const configIssue =
+    config.mode === "unavailable"
+      ? config.issue
+      : openFailure !== null
+        ? `${openFailure.phase}:${openFailure.code}`
+        : null;
+
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 48_000,
+    // Forwarded headers are resolved by Fastify's own right-to-left walk, and
+    // only for hops this deployment declared as trusted proxies.
+    trustProxy:
+      trustedProxies.length > 0
+        ? (address: string) => isTrustedProxyAddress(address, trustedProxies)
+        : false,
+  });
+
+  app.decorate("admissionDiagnostics", (): AdmissionDiagnostics => ({
+    mode: config.mode,
+    configIssue,
+    lastFailure: admission?.lastFailure() ?? openFailure,
+  }));
+
+  // One connection per process, closed with the app: reopening per request
+  // would defeat the counters and hide a broken volume.
+  app.addHook("onClose", async () => {
+    admission?.close();
+  });
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {
@@ -110,8 +232,9 @@ export function buildApp(opts: BuildAppOptions) {
           400: invalidInputErrorSchema,
           413: payloadTooLargeErrorSchema,
           415: unsupportedMediaTypeErrorSchema,
+          429: quotaExceededErrorSchema,
           500: internalErrorSchema,
-          503: modelsNotConfiguredErrorSchema,
+          503: serviceUnavailableErrorSchema,
         },
       },
       // Fastify default JSON parser already enforces bodyLimit 48_000 and throws 413.
@@ -150,27 +273,73 @@ export function buildApp(opts: BuildAppOptions) {
         throw e;
       }
 
-      if (!opts.models) {
-        return reply
-          .status(503)
-          .header("Cache-Control", "no-store")
-          .send(errorDto("models_not_configured", "Модели не настроены.", []));
-      }
-
-      // Model failures inside analyze() become a typed 200 without a level;
-      // only unexpected pipeline failures reach the 500 handler. Cancellation
-      // is derived from the unfinished response: on Node 24 `request.raw.signal`
-      // is undefined, but a client disconnect closes `reply.raw` before the
-      // handler sends, which aborts in-flight model operations so a disconnected
-      // client never triggers paid fallback work.
-      const disconnect = responseCloseSignal(request, reply);
-      let result;
+      // Cancellation is observed before the gate decides, so a client that is
+      // already gone cannot charge another client's quota. Cancellation inside
+      // the gate rolls its transaction back, so the reserve is only ever spent
+      // on work this server will actually attempt.
+      const cancellation = (opts.cancellation ?? responseCloseSignal)(request, reply);
       try {
-        result = await analyze(sample, opts.models, { signal: disconnect.signal });
+        if (cancellation.signal.aborted) {
+          // Nothing was written and nothing is billed; the client is gone, so
+          // the body is never delivered.
+          return sendAdmissionUnavailable(reply);
+        }
+
+        // Report an unavailable gate before missing models; do not charge when
+        // the gate is usable but there are no models to call.
+        if (config.mode === "unavailable" || (config.mode === "enabled" && admission === null)) {
+          return sendAdmissionUnavailable(reply);
+        }
+        if (!opts.models) {
+          return reply
+            .status(503)
+            .header("Cache-Control", "no-store")
+            .send(errorDto("models_not_configured", "Модели не настроены.", []));
+        }
+
+        // Single admission gate: runs after validation (a malformed request is
+        // never billed against a quota) and strictly before any paid model call.
+        // A disabled gate exists only in development; every other state either
+        // admits, refuses with a typed 429, or fails closed with a typed 503.
+        if (config.mode === "enabled" && admission !== null) {
+          const client = resolveClientIp(
+            { socket: request.socket.remoteAddress, request: request.ip },
+            trustedProxies,
+          );
+          if (!client.ok) return sendAdmissionUnavailable(reply);
+          const decision = admission.decide({
+            ipKey: quotaKeyForIp(client.ip, config.ipHashKey),
+            reserveMicroUsd: config.reserveMicroUsd,
+            clock,
+            signal: cancellation.signal,
+          });
+          // A cancellation is not a failure and not a refusal: the gate rolled
+          // back, so this request consumed nothing and the address keeps its
+          // quota and cooldown state.
+          if (decision.outcome === "cancelled") return sendAdmissionUnavailable(reply);
+          if (decision.outcome === "unavailable") return sendAdmissionUnavailable(reply);
+          if (decision.outcome === "rejected") {
+            return reply
+              .status(429)
+              .header("Cache-Control", "no-store")
+              .header("Retry-After", String(decision.retryAfterSeconds))
+              .send(errorDto(decision.code, QUOTA_MESSAGES[decision.code], []));
+          }
+        }
+
+        // Past a commit the reserve is irreversible, so a cancellation seen here
+        // must not start the paid work it was meant to pay for.
+        if (cancellation.signal.aborted) return sendAdmissionUnavailable(reply);
+
+        // Model failures inside analyze() become a typed 200 without a level;
+        // only unexpected pipeline failures reach the 500 handler. The same
+        // signal aborts in-flight model operations, so a disconnected client
+        // never triggers paid fallback work.
+        const result = await analyze(sample, opts.models, { signal: cancellation.signal });
+        return reply.status(200).header("Cache-Control", "no-store").send(result);
       } finally {
-        disconnect.cleanup();
+        cancellation.cleanup();
       }
-      return reply.status(200).header("Cache-Control", "no-store").send(result);
     },
   );
 

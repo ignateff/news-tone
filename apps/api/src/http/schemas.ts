@@ -158,7 +158,29 @@ export const unsupportedMediaTypeErrorSchema = errorSchema("unsupported_media_ty
 });
 const emptyIssuesSchema = { type: "array", minItems: 0, maxItems: 0 } as const;
 export const internalErrorSchema = errorSchema("internal_error", emptyIssuesSchema);
-export const modelsNotConfiguredErrorSchema = errorSchema(
-  "models_not_configured",
-  emptyIssuesSchema,
-);
+/**
+ * Both 503 branches share one serialization schema: the serializer needs a
+ * single object shape per status, and the OpenAPI drift guard still validates
+ * every emitted body against its `anyOf` branch.
+ */
+export const serviceUnavailableErrorSchema = {
+  type: "object",
+  required: ["code", "message", "issues"],
+  additionalProperties: false,
+  properties: {
+    code: { type: "string", enum: ["models_not_configured", "analysis-admission-unavailable"] },
+    message: { type: "string" },
+    issues: emptyIssuesSchema,
+  },
+} as const;
+
+export const quotaExceededErrorSchema = {
+  type: "object",
+  required: ["code", "message", "issues"],
+  additionalProperties: false,
+  properties: {
+    code: { type: "string", enum: ["ip-daily-limit", "ip-cooldown", "daily-budget-exhausted"] },
+    message: { type: "string" },
+    issues: emptyIssuesSchema,
+  },
+} as const;

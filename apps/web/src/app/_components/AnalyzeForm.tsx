@@ -3,6 +3,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiAnalyze } from "../../../../../generated/sdk/client";
 import { AnalysisResult, type AnalyzeResult } from "./AnalysisResult";
+import {
+  admissionUnavailableNotice,
+  isQuotaCode,
+  parseRetryAfter,
+  quotaNotice,
+  type Notice,
+} from "./notice";
 
 interface FieldIssues {
   title?: string;
@@ -20,7 +27,7 @@ export function AnalyzeForm() {
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [issues, setIssues] = useState<FieldIssues>({});
-  const [requestError, setRequestError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
@@ -46,7 +53,7 @@ export function AnalyzeForm() {
     if (pending) return;
 
     setResult(null);
-    setRequestError(null);
+    setNotice(null);
     setIssues({});
 
     // Client-side required check mirrors server semantics; server remains authoritative.
@@ -76,18 +83,34 @@ export function AnalyzeForm() {
           next[issue.field] ??= issue.message;
         }
         setIssues(next);
+      } else if (response.status === 429 && isQuotaCode(response.data?.code)) {
+        // Quotas are refusals, not failures: the models were never called, so
+        // the entered text stays and the next attempt is a real retry.
+        setNotice(
+          quotaNotice(response.data.code, parseRetryAfter(response.headers.get("Retry-After"))),
+        );
+      } else if (
+        response.status === 503 &&
+        response.data?.code === "analysis-admission-unavailable"
+      ) {
+        setNotice(admissionUnavailableNotice());
       } else {
         const message = response.data?.message;
-        setRequestError(
-          typeof message === "string" && message
-            ? message
-            : "Не удалось выполнить разбор. Попробуйте ещё раз.",
-        );
+        setNotice({
+          tone: "error",
+          message:
+            typeof message === "string" && message
+              ? message
+              : "Не удалось выполнить разбор. Попробуйте ещё раз.",
+        });
       }
     } catch {
       if (!mountedRef.current) return;
       if (!controller.signal.aborted) {
-        setRequestError("Не удалось выполнить разбор. Проверьте соединение и попробуйте ещё раз.");
+        setNotice({
+          tone: "error",
+          message: "Не удалось выполнить разбор. Проверьте соединение и попробуйте ещё раз.",
+        });
       }
     } finally {
       if (mountedRef.current) setPending(false);
@@ -144,14 +167,19 @@ export function AnalyzeForm() {
           ) : null}
         </div>
 
-        {issues.request && !requestError ? (
+        {issues.request && !notice ? (
           <div className="alert" role="alert">
             {issues.request}
           </div>
         ) : null}
-        {requestError ? (
-          <div className="alert" role="alert">
-            {requestError}
+        {notice ? (
+          <div
+            className={notice.tone === "info" ? "alert alert-info" : "alert"}
+            role="alert"
+            data-tone={notice.tone}
+          >
+            <div>{notice.message}</div>
+            {notice.detail ? <div className="alert-detail">{notice.detail}</div> : null}
           </div>
         ) : null}
 

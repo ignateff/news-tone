@@ -90,6 +90,11 @@ export const fakeModels: ModelAdapters = {
   },
 };
 
-const app = buildApp({ models: fakeModels });
+const app = buildApp({
+  models: fakeModels,
+  // Browser e2e runs with quotas off: one spec sends many analyses from
+  // 127.0.0.1, which a real 20 s cooldown would reject.
+  env: { NODE_ENV: "development", ANALYSIS_QUOTAS_DISABLED: "1" },
+});
 const port = Number(process.env.PORT ?? "3101");
 await app.listen({ port, host: "127.0.0.1" });

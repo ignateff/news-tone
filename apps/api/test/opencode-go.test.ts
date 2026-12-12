@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createOpenCodeGoModels } from "../src/models/index.js";
+import { OPENCODE_GO_OPERATIONS } from "../src/models/opencode-go.js";
 
 const rubric = {
   levels: [
@@ -66,7 +67,7 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
     expect(body.messages[1].content).toContain("страшно");
   });
 
-  it("Qwen: single attempt on read timeout (no retry — three-operation budget)", async () => {
+  it("Qwen: retries the evidence search exactly once on timeout (two paid attempts)", async () => {
     let attempt = 0;
     const fetchImpl = vi.fn(async () => {
       attempt++;
@@ -80,7 +81,67 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
     });
     const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
     await expect(models.findEvidence({ title: "T", body: "" })).rejects.toThrow();
-    expect(attempt).toBe(1);
+    // A timed-out attempt is still billed, so the cost profile prices two.
+    expect(attempt).toBe(2);
+  });
+
+  it("Qwen: a retried evidence attempt can still succeed", async () => {
+    let attempt = 0;
+    const fetchImpl = vi.fn(async () => {
+      attempt++;
+      if (attempt === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => {
+            throw new DOMException("Deadline expired", "TimeoutError");
+          },
+        } as any;
+      }
+      return jsonResponse({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                genre: "news",
+                findings: [
+                  { type: "fear", source: "body", quote: "страшно", explanation: "x", strength: 1 },
+                ],
+              }),
+            },
+          },
+        ],
+      });
+    });
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    const out = await models.findEvidence({ title: "T", body: "страшно" });
+    expect(out.genre).toBe("news");
+    expect(attempt).toBe(2);
+  });
+
+  it("Qwen: a hung first attempt leaves budget for the retry without exceeding the deadline", async () => {
+    // Both attempts hang until their own timeout fires, so the operation only
+    // ends when its deadline does. A first attempt that is allowed to consume
+    // the whole budget would make the documented retry unreachable.
+    let attempt = 0;
+    const fetchImpl = vi.fn(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          attempt++;
+          init.signal.addEventListener("abort", () =>
+            reject(new DOMException("Deadline expired", "TimeoutError")),
+          );
+        }),
+    );
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    const startedAt = performance.now();
+    await expect(
+      models.findEvidence({ title: "T", body: "" }, { timeoutMs: 40 }),
+    ).rejects.toThrow();
+    const elapsed = performance.now() - startedAt;
+    expect(attempt).toBe(2);
+    // The deadline is shared between the attempts, not extended by the retry.
+    expect(elapsed).toBeLessThan(140);
   });
 
   it("Qwen: does not retry on 401", async () => {
@@ -293,5 +354,50 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
     const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
     await expect(models.classify({ title: "T", body: "B" })).rejects.toThrow();
     expect(calls).toBe(1);
+  });
+
+  it("every adapter sends the endpoint and model its operation definition declares", async () => {
+    const calls: { url: string; body: { model?: unknown } }[] = [];
+    const fetchImpl = vi.fn(async (url: any, init: any) => {
+      calls.push({ url: String(url), body: JSON.parse(init.body) });
+      const body = JSON.parse(init.body);
+      if (body.state !== undefined) {
+        return jsonResponse({
+          answers: { tone: { probabilities: [0.1, 0.6, 0.2, 0.1], score: 1, confidence: 0.8 } },
+        });
+      }
+      const prompt = String(body.messages?.[0]?.content ?? "");
+      if (prompt.includes('"level"')) {
+        return jsonResponse({
+          choices: [{ message: { content: JSON.stringify({ level: "medium" }) } }],
+        });
+      }
+      return jsonResponse({
+        choices: [{ message: { content: JSON.stringify({ genre: "news", findings: [] }) } }],
+      });
+    });
+    const models = createOpenCodeGoModels({ apiKey: "k", rubric, fetchImpl: fetchImpl as any });
+    await models.findEvidence({ title: "T", body: "B" });
+    await models.classify({ title: "T", body: "B" });
+    await models.classifyFallback({ title: "T", body: "B" });
+
+    // The adapter set is the source the cost profile is built from, so a call
+    // that drifts from its definition would also drift from its price.
+    expect(models.operations).toBe(OPENCODE_GO_OPERATIONS);
+    const wire = calls.map((call) => ({ url: call.url, model: call.body.model }));
+    expect(wire).toEqual([
+      {
+        url: OPENCODE_GO_OPERATIONS.findEvidence.endpoint,
+        model: OPENCODE_GO_OPERATIONS.findEvidence.model,
+      },
+      {
+        url: OPENCODE_GO_OPERATIONS.classify.endpoint,
+        model: OPENCODE_GO_OPERATIONS.classify.model,
+      },
+      {
+        url: OPENCODE_GO_OPERATIONS.classifyFallback.endpoint,
+        model: OPENCODE_GO_OPERATIONS.classifyFallback.model,
+      },
+    ]);
   });
 });

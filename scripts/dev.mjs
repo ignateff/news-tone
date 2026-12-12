@@ -28,7 +28,14 @@ start(
     `--env-file-if-exists=${localEnvFile}`,
     "src/server.ts",
   ],
-  { PORT: apiPort },
+  {
+    PORT: apiPort,
+    // Local scenario: quotas stay off, but only through the explicit
+    // development-only flag. Without it the server fails closed (503) because
+    // no budget, SQLite volume or IP key exists on a dev box.
+    NODE_ENV: "development",
+    ANALYSIS_QUOTAS_DISABLED: process.env.ANALYSIS_QUOTAS_DISABLED ?? "1",
+  },
 );
 start(
   "pnpm",

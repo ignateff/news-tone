@@ -35,6 +35,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UnsupportedMediaTypeError'
+        '429':
+          description: '429: исчерпана квота IP или дневной потолок расходов. Модели не вызывались.'
+          headers:
+            Retry-After:
+              required: true
+              description: Целое положительное число секунд до следующей допустимой попытки (не дата).
+              schema:
+                type: string
+                pattern: ^[1-9][0-9]*$
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotaExceededError'
         '500':
           description: '500: внутренняя ошибка'
           content:
@@ -46,7 +59,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ModelsNotConfiguredError'
+                anyOf:
+                  - $ref: '#/components/schemas/ModelsNotConfiguredError'
+                  - $ref: '#/components/schemas/AnalysisAdmissionUnavailableError'
       requestBody:
         required: true
         content:
@@ -68,6 +83,27 @@ paths:
                 $ref: '#/components/schemas/HealthResponse'
 components:
   schemas:
+    AnalysisAdmissionUnavailableError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          type: string
+          enum:
+            - analysis-admission-unavailable
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvalidInputIssue'
+          maxItems: 0
+      unevaluatedProperties:
+        not: {}
+      description: '503: допуск платных разборов недоступен — конфигурация квот или хранилище счётчиков не годятся. Срок восстановления не обещается.'
     AnalyzeRequestBodyRequired:
       type: object
       required:
@@ -303,6 +339,32 @@ components:
           type: string
       unevaluatedProperties:
         not: {}
+    QuotaErrorCode:
+      type: string
+      enum:
+        - ip-daily-limit
+        - ip-cooldown
+        - daily-budget-exhausted
+      description: Причина отказа допуска по квоте или дневному потолку расходов.
+    QuotaExceededError:
+      type: object
+      required:
+        - code
+        - message
+        - issues
+      properties:
+        code:
+          $ref: '#/components/schemas/QuotaErrorCode'
+        message:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvalidInputIssue'
+          maxItems: 0
+      unevaluatedProperties:
+        not: {}
+      description: '429: исчерпана квота IP или дневной потолок расходов. Модели не вызывались.'
     RatedAnalyzeResult:
       type: object
       required:

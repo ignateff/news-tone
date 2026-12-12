@@ -292,3 +292,185 @@ test.describe("форма разбора", () => {
     await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
   });
 });
+
+// Quota refusals are rendered by the same form; the API is mocked here (the
+// real statuses and payloads are covered by the Fastify tests). What matters in
+// the browser: a distinct, announced message per reason, the entered text kept,
+// no result card, no automatic resubmission.
+const QUOTA_TITLE = "Квота: заголовок остаётся в форме";
+const QUOTA_BODY = "Текст новости остаётся в форме после отказа по квоте.";
+const RETRY_DETAIL = "Следующая попытка возможна через";
+
+/** A minimal valid result, so a mocked success renders like the real one. */
+const QUOTA_WITHHELD = {
+  status: "withheld",
+  level: null,
+  classifier: null,
+  reason: "evidence-unavailable",
+  findings: [],
+  rejectedFindings: [],
+};
+
+interface QuotaRefusal {
+  status: number;
+  code: string;
+  message: string;
+  retryAfter?: string;
+}
+
+function quotaRefusal(code: string, retryAfter?: string): QuotaRefusal {
+  return {
+    status: 429,
+    code,
+    message: `Серверное сообщение для ${code}.`,
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  };
+}
+
+/** Serves the given steps in order, then repeats the last one (null = 200). */
+async function mockQuota(page: Page, steps: readonly (QuotaRefusal | null)[]) {
+  let calls = 0;
+  await page.route("**/api/analyze", async (route) => {
+    const step = calls < steps.length ? steps[calls] : (steps.at(-1) ?? null);
+    calls += 1;
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (step !== null && step.retryAfter !== undefined) headers["retry-after"] = step.retryAfter;
+    await route.fulfill({
+      status: step?.status ?? 200,
+      headers,
+      body: JSON.stringify(
+        step === null ? QUOTA_WITHHELD : { code: step.code, message: step.message, issues: [] },
+      ),
+    });
+  });
+  return { calls: () => calls };
+}
+
+async function submitQuotaForm(page: Page) {
+  await page.getByLabel("Заголовок").fill(QUOTA_TITLE);
+  await page.getByLabel("Текст новости").fill(QUOTA_BODY);
+  await page.getByRole("button", { name: "Разобрать" }).click();
+}
+
+test.describe("сообщения о квоте", () => {
+  for (const [reason, refusal, expected] of [
+    [
+      "пауза между разборами",
+      quotaRefusal("ip-cooldown", "19"),
+      ["не больше одного разбора в 20 секунд", `${RETRY_DETAIL} 19 с.`],
+    ],
+    [
+      "суточный лимит адреса",
+      quotaRefusal("ip-daily-limit", "43200"),
+      ["не больше 10 разборов в сутки", "00:00 UTC", `${RETRY_DETAIL} 12 ч.`],
+    ],
+    [
+      "дневной потолок расходов",
+      quotaRefusal("daily-budget-exhausted", "3600"),
+      ["Дневной потолок расходов сервиса исчерпан", `${RETRY_DETAIL} 1 ч.`],
+    ],
+    [
+      "отказ без Retry-After",
+      quotaRefusal("ip-cooldown"),
+      ["не больше одного разбора в 20 секунд", "Повторите попытку позже."],
+    ],
+    [
+      "отказ с некорректным Retry-After",
+      quotaRefusal("ip-cooldown", "1.5"),
+      ["не больше одного разбора в 20 секунд", "Повторите попытку позже."],
+    ],
+    [
+      "недоступная проверка квот",
+      {
+        status: 503,
+        code: "analysis-admission-unavailable",
+        message: "Сервер не настроен.",
+      },
+      ["Проверка квот временно недоступна", "Введённый текст сохранён"],
+    ],
+  ] as const) {
+    test(`отказ: ${reason}`, async ({ page }) => {
+      const mocked = await mockQuota(page, [refusal]);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto("/");
+      await submitQuotaForm(page);
+
+      const alert = page.locator(".alert");
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveAttribute("role", "alert");
+      for (const text of expected) await expect(alert).toContainText(text);
+      // The technical server wording is never shown for a typed refusal.
+      await expect(alert).not.toContainText("Сервер не настроен.");
+      await expect(page.getByLabel("Заголовок")).toHaveValue(QUOTA_TITLE);
+      await expect(page.getByLabel("Текст новости")).toHaveValue(QUOTA_BODY);
+      await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
+      await expect(page.locator(".result")).toHaveCount(0);
+      // No automatic resubmission: the refusal is final until the user retries.
+      await page.waitForTimeout(500);
+      expect(mocked.calls()).toBe(1);
+    });
+  }
+
+  for (const [name, viewport] of [
+    ["wide", { width: 1280, height: 900 }],
+    ["narrow", { width: 375, height: 667 }],
+  ] as const) {
+    test(`различимые сообщения о квоте без потери ввода (${name})`, async ({ page }) => {
+      const mocked = await mockQuota(page, [
+        quotaRefusal("ip-cooldown", "19"),
+        quotaRefusal("daily-budget-exhausted", "3600"),
+        {
+          status: 503,
+          code: "analysis-admission-unavailable",
+          message: "Сервер не настроен.",
+        },
+      ]);
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      const alert = page.locator(".alert");
+      const submit = page.getByRole("button", { name: "Разобрать" });
+
+      await page.getByLabel("Заголовок").fill(QUOTA_TITLE);
+      const body = page.getByLabel("Текст новости");
+      await body.fill(QUOTA_BODY);
+      await body.press("Tab");
+      await expect(submit).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(alert).toHaveAttribute("role", "alert");
+      await expect(alert).toContainText("не больше одного разбора в 20 секунд");
+      await expect(alert).toHaveAttribute("data-tone", "error");
+
+      await submit.click();
+      await expect(alert).toContainText("Дневной потолок расходов сервиса исчерпан");
+
+      await submit.click();
+      await expect(alert).toContainText("Проверка квот временно недоступна");
+      await expect(alert).toHaveAttribute("data-tone", "info");
+      await expect(alert).toHaveClass(/alert-info/);
+
+      await expect(page.getByLabel("Заголовок")).toHaveValue(QUOTA_TITLE);
+      await expect(page.getByLabel("Текст новости")).toHaveValue(QUOTA_BODY);
+      await expect(page.locator(".result")).toHaveCount(0);
+      expect(mocked.calls()).toBe(3);
+      if (viewport.width <= 375) {
+        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(scrollWidth).toBeLessThanOrEqual(375);
+      }
+    });
+  }
+
+  test("после отказа форма снова работает и показывает результат", async ({ page }) => {
+    const mocked = await mockQuota(page, [quotaRefusal("ip-cooldown", "20"), null]);
+    await page.goto("/");
+    await submitQuotaForm(page);
+    await expect(page.locator(".alert")).toBeVisible();
+
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.locator(".alert")).toHaveCount(0);
+    await expect(page.locator(".result")).toBeVisible();
+    await expect(page.getByText(/поиск находок недоступен/)).toBeVisible();
+    await expect(page.getByLabel("Заголовок")).toHaveValue(QUOTA_TITLE);
+    await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
+    expect(mocked.calls()).toBe(2);
+  });
+});

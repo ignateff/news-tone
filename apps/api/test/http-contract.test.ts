@@ -1,76 +1,12 @@
-import { readFileSync } from "node:fs";
-import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vitest";
-import { parse } from "yaml";
-import { buildApp } from "../src/app.js";
+import { buildTestApp } from "./app-fixture.js";
+import { expectMatchesOperationResponse, makeValidator } from "./openapi-guard.js";
 import type { ModelAdapters } from "../src/models/index.js";
-
-const openapi = parse(
-  readFileSync(new URL("../../../generated/openapi/openapi.yaml", import.meta.url), "utf8"),
-);
-const schemas = openapi.components.schemas as Record<string, any>;
-
-const rewrittenSchemas = JSON.parse(
-  JSON.stringify(schemas).replaceAll("#/components/schemas/", "#/$defs/"),
-) as Record<string, unknown>;
-
-function makeValidator(rootName: string): any {
-  const doc = { $id: "root", $defs: rewrittenSchemas, $ref: `#/$defs/${rootName}` };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
-  return ajv.compile(doc as any);
-}
-
-/**
- * Validates an actual Fastify response against the matching OpenAPI operation
- * response: the status must be declared for that operation, the media type must
- * be application/json, and the body must satisfy the referenced component schema.
- * This is the drift guard between TypeSpec/OpenAPI and the live routes — the
- * Fastify response schemas are not used as the reference here.
- */
-function expectMatchesOperationResponse(
-  res: { statusCode: number; headers: Record<string, unknown>; json(): unknown },
-  path: string,
-  method: "get" | "post",
-) {
-  const operation = (openapi.paths as Record<string, any>)[path]?.[method];
-  expect(operation, `${method} ${path} declared in OpenAPI`).toBeDefined();
-  const declared = operation.responses[String(res.statusCode)];
-  expect(
-    declared,
-    `${method} ${path} declares HTTP ${res.statusCode} (declared: ${Object.keys(operation.responses).join(", ")})`,
-  ).toBeDefined();
-  const [mediaType = ""] = String(res.headers["content-type"] ?? "").split(";", 1);
-  expect(mediaType.trim().toLowerCase()).toBe("application/json");
-  const schema = declared.content["application/json"].schema;
-  const body = res.json();
-  if (typeof schema.$ref === "string") {
-    const component = schema.$ref.replace("#/components/schemas/", "");
-    const validate = makeValidator(component);
-    const valid = validate(body);
-    expect
-      .soft(valid, `body validates against ${component}: ${JSON.stringify(validate.errors)}`)
-      .toBe(true);
-  } else if (Array.isArray(schema.anyOf)) {
-    // Union responses (rated | withheld): the body must satisfy exactly one
-    // branch — this is also the negative guard against contradictory states.
-    const matching = schema.anyOf.filter((branch: any) => {
-      const component = String(branch.$ref).replace("#/components/schemas/", "");
-      return makeValidator(component)(body);
-    });
-    expect(
-      matching,
-      `body matches exactly one response branch: ${JSON.stringify(body)}`,
-    ).toHaveLength(1);
-  } else {
-    throw new Error("unsupported OpenAPI response schema shape");
-  }
-  return body as any;
-}
 
 const TITLE = "ШОК: цены рухнули";
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function runAnalyze(models: ModelAdapters) {
-  const app = buildApp({ models });
+  const app = buildTestApp({ models });
   const res = await app.inject({
     method: "POST",
     url: "/api/analyze",
@@ -121,7 +57,7 @@ function fakeModels(overrides: Partial<ModelAdapters> = {}): ModelAdapters {
 
 describe("GET /api/health", () => {
   it("responds ok without models", async () => {
-    const app = buildApp({ models: null });
+    const app = buildTestApp({ models: null });
     const res = await app.inject({ method: "GET", url: "/api/health" });
     expect(res.statusCode).toBe(200);
     expect(expectMatchesOperationResponse(res, "/api/health", "get")).toEqual({ status: "ok" });
@@ -132,7 +68,7 @@ describe("GET /api/health", () => {
 describe("POST /api/analyze — unhappy paths", () => {
   it("empty object -> 400 with title+body required", async () => {
     const models = fakeModels();
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({ method: "POST", url: "/api/analyze", payload: {} });
     expect(res.statusCode).toBe(400);
     const body = res.json();
@@ -146,7 +82,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("whitespace-only -> 400 required both fields", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -163,7 +99,7 @@ describe("POST /api/analyze — unhappy paths", () => {
 
   it("wrong types -> 400 invalid_type, models not called", async () => {
     const models = fakeModels();
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -179,7 +115,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("null body -> 400 invalid_type", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -194,7 +130,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("array and null top-level -> 400 invalid_shape", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     for (const payload of [[], null]) {
       const res = await app.inject({
         method: "POST",
@@ -210,7 +146,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("unknown field -> 400 request/invalid_shape", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -225,7 +161,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("invalid JSON -> 400 invalid_json", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -239,7 +175,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("non-JSON content type -> 415", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -264,7 +200,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("title 400 ok, 401 too_long (incl non-BMP code points)", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const ok = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -298,7 +234,7 @@ describe("POST /api/analyze — unhappy paths", () => {
   });
 
   it("body 6000 ok, 6001 too_long", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const ok = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -320,7 +256,7 @@ describe("POST /api/analyze — unhappy paths", () => {
 
   it("payload at 48_000 bytes passes, 48_001 -> 413", async () => {
     const models = fakeModels();
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     // Build a valid JSON payload padded with whitespace inside body string? Body limit is 6000 chars,
     // so pad with JSON whitespace between tokens to reach exact byte length while staying valid.
     const core = JSON.stringify({ title: "x", body: "y" });
@@ -365,7 +301,7 @@ describe("POST /api/analyze — unhappy paths", () => {
 
 describe("POST /api/analyze — happy paths & status logic", () => {
   it("both fields rated with findings, level medium, classifier info, Cache-Control no-store", async () => {
-    const app = buildApp({ models: fakeModels() });
+    const app = buildTestApp({ models: fakeModels() });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -409,7 +345,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         ],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({ method: "POST", url: "/api/analyze", payload: { body: BODY } });
     expect(res.statusCode).toBe(200);
     expect(res.json().status).toBe("rated");
@@ -421,7 +357,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     "missing or whitespace-only body -> headline-only with a verified quote (%j)",
     async (payload) => {
       const models = fakeModels();
-      const app = buildApp({ models });
+      const app = buildTestApp({ models });
       const res = await app.inject({
         method: "POST",
         url: "/api/analyze",
@@ -452,7 +388,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         distribution: [0.9, 0.05, 0.03, 0.02],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -495,7 +431,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         distribution: [0.1, 0.8, 0.05, 0.05],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -532,7 +468,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         distribution: [0.9, 0.05, 0.03, 0.02],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -559,7 +495,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         distribution: [0.02, 0.03, 0.05, 0.9],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -585,7 +521,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         throw new Error("fallback down secret-token-xyz");
       }),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -611,7 +547,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         throw new Error("Qwen exploded with key abc");
       }),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -639,7 +575,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
       }),
       classifyFallback: vi.fn(async () => ({ level: 2 })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -663,7 +599,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
       }),
       classifyFallback: vi.fn(async () => ({ level: 0 })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -703,7 +639,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
           throw new Error("jev down");
         }),
       });
-      const app = buildApp({ models });
+      const app = buildTestApp({ models });
       const res = await app.inject({
         method: "POST",
         url: "/api/analyze",
@@ -724,7 +660,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     const models = fakeModels({
       findEvidence: vi.fn(async () => ({ genre: "satire", findings: [] })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -742,7 +678,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     const models = fakeModels({
       findEvidence: vi.fn(async () => ({ genre: "weird", findings: [] })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -795,7 +731,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         distribution: [0.02, 0.03, 0.9, 0.05],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -841,7 +777,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         throw new Error("fallback down");
       }),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -884,7 +820,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
       }),
       classifyFallback: vi.fn(async () => ({ level: 0 })), // valid, disagrees with baseline 2
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -912,7 +848,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         throw new Error("jev down");
       }),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -961,7 +897,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         distribution: [0.02, 0.03, 0.05, 0.9],
       })),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -1046,7 +982,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         }) as never;
       }),
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -1086,7 +1022,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
   });
 
   it("no key configured -> 503 for valid input, health still ok", async () => {
-    const app = buildApp({ models: null });
+    const app = buildTestApp({ models: null });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",
@@ -1104,7 +1040,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
 
   it("invalid input does not call models even when configured", async () => {
     const models = fakeModels();
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({
       method: "POST",
       url: "/api/analyze",

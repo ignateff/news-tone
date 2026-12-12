@@ -28,6 +28,28 @@ interface AdapterCallOptions {
 
 export type FetchLike = typeof fetch;
 
+export type ModelOperationId = "findEvidence" | "classify" | "classifyFallback";
+
+/**
+ * One paid provider operation this build can perform: what goes on the wire
+ * and how many paid attempts it may take. The cost profile is built from these
+ * same definitions, so the reserve that admission checks prices exactly the
+ * operations the orchestration can run.
+ */
+export interface OperationDefinition {
+  readonly id: ModelOperationId;
+  readonly endpoint: string;
+  readonly model: string;
+  /**
+   * Maximum number of paid transport attempts. A timed-out attempt is still
+   * billed, so this is the multiplier the cost profile applies.
+   */
+  readonly maxAttempts: number;
+}
+
+/** Every operation of one adapter set, keyed by the adapter method it bills. */
+export type OperationDefinitions = Readonly<Record<ModelOperationId, OperationDefinition>>;
+
 export interface ModelAdapters {
   findEvidence(
     input: { title: string; body: string },
@@ -41,6 +63,12 @@ export interface ModelAdapters {
     input: { title: string; body: string },
     opts?: AdapterCallOptions,
   ): Promise<FallbackClassifierResult>;
+  /**
+   * The paid operations this assembly can run. Admission prices the cost
+   * profile against this set. Adapters without declarations are usable only
+   * in the explicit local mode without quotas.
+   */
+  readonly operations?: OperationDefinitions;
 }
 
 export const QWEN_MODEL = "qwen3.8-flash";
@@ -48,6 +76,48 @@ export const JEV_MODEL = "jev-1.14";
 const GO = "https://opencode.ai/inference/go";
 const QWEN_URL = `${GO}/openai/v1/chat/completions`;
 const JEV_URL = `${GO}/systemone/v1/systemone`;
+
+/**
+ * Paid attempts per operation. The evidence search performs at most one retry,
+ * and only for a timeout that left budget behind; Jev and the fallback
+ * classifier never retry. Admission verifies these attempt counts against
+ * the cost profile.
+ */
+const EVIDENCE_MAX_ATTEMPTS = 2;
+const CLASSIFY_MAX_ATTEMPTS = 1;
+const FALLBACK_MAX_ATTEMPTS = 1;
+
+/**
+ * Single source of truth for what the adapters put on the wire: endpoint,
+ * model and paid attempt cap. Admission compares these definitions to the
+ * independently checked cost profile, so a change of endpoint, model or
+ * allowed attempts without a matching profile closes admission instead of
+ * under-reserving.
+ */
+export const OPENCODE_GO_OPERATIONS: OperationDefinitions = {
+  findEvidence: {
+    id: "findEvidence",
+    endpoint: QWEN_URL,
+    model: QWEN_MODEL,
+    maxAttempts: EVIDENCE_MAX_ATTEMPTS,
+  },
+  classify: {
+    id: "classify",
+    endpoint: JEV_URL,
+    model: JEV_MODEL,
+    maxAttempts: CLASSIFY_MAX_ATTEMPTS,
+  },
+  classifyFallback: {
+    id: "classifyFallback",
+    endpoint: QWEN_URL,
+    model: QWEN_MODEL,
+    maxAttempts: FALLBACK_MAX_ATTEMPTS,
+  },
+};
+
+/** Local output caps sent on the wire (`max_tokens`). */
+const EVIDENCE_MAX_TOKENS = 3000;
+const FALLBACK_MAX_TOKENS = 200;
 
 /** Internal error codes that never leak provider text to HTTP clients. */
 class ModelError extends Error {
@@ -186,26 +256,69 @@ strength: 1 — локальная формулировка; 2 — выраже�
     return data;
   }
 
+  /**
+   * Paid call with a bounded number of attempts. Only a timeout is retried —
+   * an HTTP/format failure is terminal — and only while paid budget remains, so
+   * a hung attempt that consumed the whole operation budget is never repeated.
+   * A timed-out attempt is still billed, which is why the cost profile prices
+   * the maximum attempt count of every operation.
+   */
+  async function postWithTimeoutRetry(
+    url: string,
+    body: unknown,
+    options: PostOptions,
+    maxAttempts: number,
+  ): Promise<unknown> {
+    const deadline = performance.now() + options.timeoutMs;
+    for (let attempt = 1; ; attempt += 1) {
+      const remaining = Math.ceil(deadline - performance.now());
+      if (remaining <= 0) throw new TimeoutFailure();
+      // Share what is left between the attempts that may still run: a retry
+      // needs budget of its own, otherwise a hung first attempt would consume
+      // the whole operation deadline and the allowed second attempt could
+      // never happen. A timed-out attempt is billed either way.
+      const attemptsLeft = maxAttempts - attempt + 1;
+      const attemptBudget =
+        attemptsLeft > 1 ? Math.max(1, Math.floor(remaining / attemptsLeft)) : remaining;
+      try {
+        return await post(url, body, { ...options, timeoutMs: attemptBudget });
+      } catch (error) {
+        const retryable =
+          error instanceof TimeoutFailure &&
+          attempt < maxAttempts &&
+          !options.signal?.aborted &&
+          deadline - performance.now() > 0;
+        if (!retryable) throw error;
+      }
+    }
+  }
+
   async function findEvidence(
     input: { title: string; body: string },
     callOpts?: AdapterCallOptions,
   ): Promise<EvidenceResult> {
+    const operation = OPENCODE_GO_OPERATIONS.findEvidence;
     const request = {
-      model: QWEN_MODEL,
+      model: operation.model,
       reasoning_effort: "none",
       temperature: 0,
-      max_tokens: 3000,
+      max_tokens: EVIDENCE_MAX_TOKENS,
       messages: [
         { role: "system", content: evidencePrompt },
         { role: "user", content: JSON.stringify(input) },
       ],
     };
     const session = `ses_${randomUUID().replaceAll("-", "")}`;
-    const result = await post(QWEN_URL, request, {
-      timeoutMs: callOpts?.timeoutMs ?? 25_000,
-      session,
-      signal: callOpts?.signal,
-    });
+    const result = await postWithTimeoutRetry(
+      operation.endpoint,
+      request,
+      {
+        timeoutMs: callOpts?.timeoutMs ?? 25_000,
+        session,
+        signal: callOpts?.signal,
+      },
+      operation.maxAttempts,
+    );
     const content = (result as { choices?: { message?: { content?: unknown } }[] })?.choices?.[0]
       ?.message?.content;
     if (typeof content !== "string") throw new ModelError("format", "missing content");
@@ -232,10 +345,11 @@ strength: 1 — локальная формулировка; 2 — выраже�
     input: { title: string; body: string },
     callOpts?: AdapterCallOptions,
   ): Promise<ClassifierResult> {
-    const data = await post(
-      JEV_URL,
+    const operation = OPENCODE_GO_OPERATIONS.classify;
+    const data = await postWithTimeoutRetry(
+      operation.endpoint,
       {
-        model: JEV_MODEL,
+        model: operation.model,
         state: JSON.stringify(input),
         questions: {
           tone: {
@@ -252,6 +366,7 @@ strength: 1 — локальная формулировка; 2 — выраже�
         },
       },
       { timeoutMs: callOpts?.timeoutMs ?? 45_000, signal: callOpts?.signal },
+      operation.maxAttempts,
     );
     const tone = (
       data as {
@@ -282,22 +397,28 @@ strength: 1 — локальная формулировка; 2 — выраже�
     input: { title: string; body: string },
     callOpts?: AdapterCallOptions,
   ): Promise<FallbackClassifierResult> {
+    const operation = OPENCODE_GO_OPERATIONS.classifyFallback;
     const request = {
-      model: QWEN_MODEL,
+      model: operation.model,
       reasoning_effort: "none",
       temperature: 0,
-      max_tokens: 200,
+      max_tokens: FALLBACK_MAX_TOKENS,
       messages: [
         { role: "system", content: buildFallbackClassifierPrompt(opts.rubric) },
         { role: "user", content: JSON.stringify(input) },
       ],
     };
     const session = `ses_${randomUUID().replaceAll("-", "")}`;
-    const result = await post(QWEN_URL, request, {
-      timeoutMs: callOpts?.timeoutMs ?? 25_000,
-      session,
-      signal: callOpts?.signal,
-    });
+    const result = await postWithTimeoutRetry(
+      operation.endpoint,
+      request,
+      {
+        timeoutMs: callOpts?.timeoutMs ?? 25_000,
+        session,
+        signal: callOpts?.signal,
+      },
+      operation.maxAttempts,
+    );
     const choices = (result as { choices?: { message?: { content?: unknown } }[] } | null)?.choices;
     if (!Array.isArray(choices) || choices.length !== 1) {
       throw new ModelError("format", "expected one fallback choice");
@@ -305,5 +426,5 @@ strength: 1 — локальная формулировка; 2 — выраже�
     return { level: parseFallbackClassifierContent(choices[0]?.message?.content) };
   }
 
-  return { findEvidence, classify, classifyFallback };
+  return { findEvidence, classify, classifyFallback, operations: OPENCODE_GO_OPERATIONS };
 }

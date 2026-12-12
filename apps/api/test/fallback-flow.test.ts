@@ -1,7 +1,7 @@
 import { request as httpRequest } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { rubric } from "@news-tone/shared";
-import { buildApp } from "../src/app.js";
+import { buildTestApp } from "./app-fixture.js";
 import { createOpenCodeGoModels } from "../src/models/index.js";
 import type { ModelAdapters } from "../src/models/index.js";
 
@@ -58,7 +58,7 @@ describe("Symptom Verification: Jev 403 RegionError -> one fallback inside one P
       rubric,
       fetchImpl: transport(calls) as any,
     });
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const res = await app.inject({ method: "POST", url: "/api/analyze", payload: SAMPLE });
     expect(res.statusCode).toBe(200);
     const body = res.json();
@@ -122,7 +122,7 @@ describe("client disconnect over a real socket cancels model work", () => {
       }),
       classifyFallback: vi.fn(async () => ({ level: 1 })),
     };
-    const app = buildApp({ models });
+    const app = buildTestApp({ models });
     const address = await app.listen({ port: 0, host: "127.0.0.1" });
     const port = (app.server.address() as { port: number }).port;
     expect(address).toContain("127.0.0.1");

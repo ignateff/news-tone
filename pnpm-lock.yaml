@@ -68,6 +68,9 @@ importers:
       fastify:
         specifier: ^5.6.0
         version: 5.12.9
+      ipaddr.js:
+        specifier: 2.5.0
+        version: 2.5.0
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
