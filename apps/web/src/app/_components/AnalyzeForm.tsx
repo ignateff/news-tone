@@ -21,6 +21,10 @@ function countCodePoints(s: string): number {
   return [...s].length;
 }
 
+function hasIssues(issues: FieldIssues): boolean {
+  return Object.keys(issues).length > 0;
+}
+
 export function AnalyzeForm() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -33,6 +37,16 @@ export function AnalyzeForm() {
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
+  // Set right before clearing a field: the focus effect below must then put the
+  // caret back into the cleared field instead of the field that still has an
+  // issue (submitting an empty form flags both fields at once).
+  const clearFocusRef = useRef<"title" | "body" | null>(null);
+  const clearDialogRef = useRef<HTMLDialogElement | null>(null);
+  const clearFormButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cancelClearRef = useRef<HTMLButtonElement | null>(null);
+  // Read by the dialog's close handler: a confirmed clear drops everything and
+  // moves the caret to the title, any cancel returns it to the opening button.
+  const confirmedClearRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -44,9 +58,73 @@ export function AnalyzeForm() {
 
   useEffect(() => {
     if (pending) return;
+    const cleared = clearFocusRef.current;
+    if (cleared) {
+      clearFocusRef.current = null;
+      (cleared === "title" ? titleRef.current : bodyRef.current)?.focus();
+      return;
+    }
     if (issues.title) titleRef.current?.focus();
     else if (issues.body) bodyRef.current?.focus();
   }, [issues, pending]);
+
+  // Clearing one field keeps the other field, the last result and any notice
+  // exactly as they are: only the field's own validation issue is dropped.
+  function clearField(field: "title" | "body") {
+    clearFocusRef.current = field;
+    if (field === "title") setTitle("");
+    else setBody("");
+    setIssues((current) => {
+      const next: FieldIssues = { ...current };
+      delete next[field];
+      return next;
+    });
+  }
+
+  // Whole-form clearing is offered only while there is something to drop and no
+  // analysis is running: a pending request owns the form until it settles.
+  const canClearForm =
+    !pending &&
+    (title !== "" || body !== "" || result !== null || notice !== null || hasIssues(issues));
+
+  function openClearDialog() {
+    const dialog = clearDialogRef.current;
+    if (!dialog || dialog.open) return;
+    confirmedClearRef.current = false;
+    dialog.showModal();
+    // The native default is already the first focusable control; asking for it
+    // explicitly keeps the cancellation path the same in every browser.
+    cancelClearRef.current?.focus();
+  }
+
+  function cancelClearDialog() {
+    confirmedClearRef.current = false;
+    clearDialogRef.current?.close();
+  }
+
+  function confirmClearDialog() {
+    confirmedClearRef.current = true;
+    setTitle("");
+    setBody("");
+    setResult(null);
+    setIssues({});
+    setNotice(null);
+    clearDialogRef.current?.close();
+  }
+
+  // "close" covers all three exits: Escape (native "cancel"), a backdrop click
+  // and the explicit buttons. Escape and backdrop clicks are cancellations with
+  // nothing changed, so the caret goes back to the button that opened the dialog
+  // — unless that button just unmounted with the content it cleared.
+  function onClearDialogClose() {
+    if (confirmedClearRef.current) {
+      confirmedClearRef.current = false;
+      titleRef.current?.focus();
+      return;
+    }
+    const opener = clearFormButtonRef.current;
+    if (opener?.isConnected) opener.focus();
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -118,6 +196,11 @@ export function AnalyzeForm() {
     }
   }
 
+  // The raw value counts: a whitespace-only field is still content the user can
+  // clear, exactly like it can be deleted by hand.
+  const showTitleClear = !pending && title !== "";
+  const showBodyClear = !pending && body !== "";
+
   return (
     <>
       <form onSubmit={onSubmit} noValidate>
@@ -126,16 +209,29 @@ export function AnalyzeForm() {
           <div className="hint" id="title-hint">
             До 400 знаков. Можно оставить пустым, если заполнен текст.
           </div>
-          <textarea
-            id="title"
-            ref={titleRef}
-            rows={2}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            aria-describedby={`title-hint${issues.title ? " title-error" : ""}`}
-            aria-invalid={issues.title ? true : undefined}
-            disabled={pending}
-          />
+          <div className="field-control">
+            <textarea
+              id="title"
+              ref={titleRef}
+              rows={2}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              aria-describedby={`title-hint${issues.title ? " title-error" : ""}`}
+              aria-invalid={issues.title ? true : undefined}
+              disabled={pending}
+              data-clearable={showTitleClear ? "true" : undefined}
+            />
+            {showTitleClear ? (
+              <button
+                type="button"
+                className="field-clear"
+                aria-label="Очистить заголовок"
+                onClick={() => clearField("title")}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            ) : null}
+          </div>
           <div className="hint">{countCodePoints(title)} / 400</div>
           {issues.title ? (
             <div className="field-error" id="title-error" role="alert">
@@ -149,16 +245,29 @@ export function AnalyzeForm() {
           <div className="hint" id="body-hint">
             До 6 000 знаков. Можно оставить пустым, если заполнен заголовок.
           </div>
-          <textarea
-            id="body"
-            ref={bodyRef}
-            rows={8}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            aria-describedby={`body-hint${issues.body ? " body-error" : ""}`}
-            aria-invalid={issues.body ? true : undefined}
-            disabled={pending}
-          />
+          <div className="field-control">
+            <textarea
+              id="body"
+              ref={bodyRef}
+              rows={8}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              aria-describedby={`body-hint${issues.body ? " body-error" : ""}`}
+              aria-invalid={issues.body ? true : undefined}
+              disabled={pending}
+              data-clearable={showBodyClear ? "true" : undefined}
+            />
+            {showBodyClear ? (
+              <button
+                type="button"
+                className="field-clear"
+                aria-label="Очистить текст новости"
+                onClick={() => clearField("body")}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            ) : null}
+          </div>
           <div className="hint">{countCodePoints(body)} / 6000</div>
           {issues.body ? (
             <div className="field-error" id="body-error" role="alert">
@@ -183,10 +292,56 @@ export function AnalyzeForm() {
           </div>
         ) : null}
 
-        <button type="submit" disabled={pending}>
-          {pending ? "Разбираем…" : "Разобрать"}
-        </button>
+        <div className="form-actions">
+          <button type="submit" disabled={pending}>
+            {pending ? "Разбираем…" : "Разобрать"}
+          </button>
+          {canClearForm ? (
+            <button
+              type="button"
+              className="button-secondary"
+              ref={clearFormButtonRef}
+              onClick={openClearDialog}
+            >
+              Очистить форму
+            </button>
+          ) : null}
+        </div>
       </form>
+
+      <dialog
+        ref={clearDialogRef}
+        className="clear-dialog"
+        aria-labelledby="clear-dialog-title"
+        aria-describedby="clear-dialog-description"
+        onClick={(event) => {
+          // A click that lands on the dialog element itself is a backdrop click:
+          // the content below fills it edge to edge.
+          if (event.target === event.currentTarget) cancelClearDialog();
+        }}
+        onClose={onClearDialogClose}
+      >
+        <div className="clear-dialog-body">
+          <h2 id="clear-dialog-title">Очистить форму?</h2>
+          <p id="clear-dialog-description">
+            Будут удалены оба поля — «Заголовок» и «Текст новости», — а также результат разбора,
+            ошибки и уведомления. Действие нельзя отменить.
+          </p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="button-secondary"
+              ref={cancelClearRef}
+              onClick={cancelClearDialog}
+            >
+              Отменить
+            </button>
+            <button type="button" className="button-primary" onClick={confirmClearDialog}>
+              Очистить
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       {result ? <AnalysisResult result={result} /> : null}
     </>

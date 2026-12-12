@@ -1,5 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page, type Request, type Response } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 
 const TITLE = "ШОК: цены рухнули";
 const BODY = "Цены рухнули на один процент. Власти сказали: срочно бегите покупать запасы.";
@@ -119,8 +126,8 @@ test.describe("форма разбора", () => {
     const privacy = monitorPrivacy(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
-    await page.getByLabel("Заголовок").fill(TITLE);
-    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByLabel("Заголовок", { exact: true }).fill(TITLE);
+    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
     const response = privacy.analyzeResponse();
     await page.getByRole("button", { name: "Разобрать" }).click();
     const received = await expectPrimaryJevResult(page, response);
@@ -134,8 +141,8 @@ test.describe("форма разбора", () => {
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
-    await page.getByLabel("Заголовок").fill(`${TITLE} Резерв (e2e)`);
-    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Резерв (e2e)`);
+    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
     let analyzePosts = 0;
     page.on("request", (r) => {
       if (new URL(r.url()).pathname === "/api/analyze" && r.method() === "POST") analyzePosts++;
@@ -150,8 +157,8 @@ test.describe("форма разбора", () => {
 
   test("расхождение оценок: находка и пояснение без карточки уровня и метки", async ({ page }) => {
     await page.goto("/");
-    await page.getByLabel("Заголовок").fill(`${TITLE} Расхождение (e2e)`);
-    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Расхождение (e2e)`);
+    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
     await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
@@ -176,11 +183,11 @@ test.describe("форма разбора", () => {
       page.on("request", (r) => {
         if (new URL(r.url()).pathname === "/api/analyze" && r.method() === "POST") analyzePosts++;
       });
-      await page.getByLabel("Текст новости").fill(BODY);
+      await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
       const submit = page.getByRole("button", { name: "Разобрать" });
 
       // 1) Fallback level: badge + model + verbatim quote.
-      await page.getByLabel("Заголовок").fill(`${TITLE} Резерв (e2e)`);
+      await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Резерв (e2e)`);
       await submit.click();
       await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
       await expect(page.getByText("Резервная модель", { exact: true })).toBeVisible();
@@ -189,9 +196,9 @@ test.describe("форма разбора", () => {
       expect(analyzePosts).toBe(1);
 
       // 2) Primary `none`: the fallback badge and old level must disappear.
-      await page.getByLabel("Заголовок").fill(`${TITLE} Нейтрально (e2e)`);
+      await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Нейтрально (e2e)`);
       await page
-        .getByLabel("Текст новости")
+        .getByLabel("Текст новости", { exact: true })
         .fill("Город опубликовал обычный отчёт о ремонте дорог.");
       await submit.click();
       await expect(page.getByText("Уровень желтизны: Не выявлена")).toBeVisible();
@@ -200,8 +207,8 @@ test.describe("форма разбора", () => {
       expect(analyzePosts).toBe(2);
 
       // 3) Mismatch: no level card, no badge shell/aria-label, findings kept.
-      await page.getByLabel("Заголовок").fill(`${TITLE} Расхождение (e2e)`);
-      await page.getByLabel("Текст новости").fill(BODY);
+      await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Расхождение (e2e)`);
+      await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
       await submit.click();
       await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
       await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
@@ -233,8 +240,8 @@ test.describe("форма разбора", () => {
   ] as const) {
     test(`разбор без уровня показывает своё пояснение: ${marker}`, async ({ page }) => {
       await page.goto("/");
-      await page.getByLabel("Заголовок").fill(`${TITLE} ${marker} (e2e)`);
-      await page.getByLabel("Текст новости").fill(BODY);
+      await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} ${marker} (e2e)`);
+      await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
       await page.getByRole("button", { name: "Разобрать" }).click();
       await expect(page.getByText(explanation)).toBeVisible();
       if (hasFindings) await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
@@ -250,8 +257,8 @@ test.describe("форма разбора", () => {
     const privacy = monitorPrivacy(page);
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/");
-    await page.getByLabel("Заголовок").fill(TITLE);
-    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByLabel("Заголовок", { exact: true }).fill(TITLE);
+    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
     const response = privacy.analyzeResponse();
     await page.getByRole("button", { name: "Разобрать" }).click();
     const received = await expectPrimaryJevResult(page, response);
@@ -268,16 +275,16 @@ test.describe("форма разбора", () => {
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("#title-error")).toContainText("Укажите заголовок");
     await expect(page.locator("#body-error")).toContainText("Укажите заголовок");
-    await expect(page.getByLabel("Заголовок")).toBeFocused();
+    await expect(page.getByLabel("Заголовок", { exact: true })).toBeFocused();
     // The local required check also handles whitespace-only input.
-    await page.getByLabel("Заголовок").fill("   ");
+    await page.getByLabel("Заголовок", { exact: true }).fill("   ");
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("#title-error")).toBeVisible();
   });
 
   test("только заголовок показывает цитату без уровня", async ({ page }) => {
     await page.goto("/");
-    await page.getByLabel("Заголовок").fill(TITLE);
+    await page.getByLabel("Заголовок", { exact: true }).fill(TITLE);
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: "ШОК: цены рухнули" })).toBeVisible();
     await expect(page.getByText(/нужен текст новости/)).toBeVisible();
@@ -288,9 +295,9 @@ test.describe("форма разбора", () => {
     page,
   }) => {
     await page.goto("/");
-    const title = page.getByLabel("Заголовок");
+    const title = page.getByLabel("Заголовок", { exact: true });
     await title.fill(`${TITLE} (медленный разбор)`);
-    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
     const pendingResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/analyze",
       { timeout: 45_000 },
@@ -313,13 +320,13 @@ test.describe("форма разбора", () => {
   test("ошибка API не ломает следующую валидную отправку", async ({ page }) => {
     await page.goto("/");
     // Too-long title triggers server too_long issue
-    await page.getByLabel("Заголовок").fill("а".repeat(401));
+    await page.getByLabel("Заголовок", { exact: true }).fill("а".repeat(401));
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("#title-error")).toContainText("Максимум 400");
-    await expect(page.getByLabel("Заголовок")).toBeFocused();
+    await expect(page.getByLabel("Заголовок", { exact: true })).toBeFocused();
     // Fix and resubmit
-    await page.getByLabel("Заголовок").fill(TITLE);
-    await page.getByLabel("Текст новости").fill(BODY);
+    await page.getByLabel("Заголовок", { exact: true }).fill(TITLE);
+    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: "ШОК: цены рухнули" })).toBeVisible();
     await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
@@ -380,8 +387,8 @@ async function mockQuota(page: Page, steps: readonly (QuotaRefusal | null)[]) {
 }
 
 async function submitQuotaForm(page: Page) {
-  await page.getByLabel("Заголовок").fill(QUOTA_TITLE);
-  await page.getByLabel("Текст новости").fill(QUOTA_BODY);
+  await page.getByLabel("Заголовок", { exact: true }).fill(QUOTA_TITLE);
+  await page.getByLabel("Текст новости", { exact: true }).fill(QUOTA_BODY);
   await page.getByRole("button", { name: "Разобрать" }).click();
 }
 
@@ -434,8 +441,8 @@ test.describe("сообщения о квоте", () => {
       for (const text of expected) await expect(alert).toContainText(text);
       // The technical server wording is never shown for a typed refusal.
       await expect(alert).not.toContainText("Сервер не настроен.");
-      await expect(page.getByLabel("Заголовок")).toHaveValue(QUOTA_TITLE);
-      await expect(page.getByLabel("Текст новости")).toHaveValue(QUOTA_BODY);
+      await expect(page.getByLabel("Заголовок", { exact: true })).toHaveValue(QUOTA_TITLE);
+      await expect(page.getByLabel("Текст новости", { exact: true })).toHaveValue(QUOTA_BODY);
       await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
       await expect(page.locator(".result")).toHaveCount(0);
       // No automatic resubmission: the refusal is final until the user retries.
@@ -463,10 +470,14 @@ test.describe("сообщения о квоте", () => {
       const alert = page.locator(".alert");
       const submit = page.getByRole("button", { name: "Разобрать" });
 
-      await page.getByLabel("Заголовок").fill(QUOTA_TITLE);
-      const body = page.getByLabel("Текст новости");
+      await page.getByLabel("Заголовок", { exact: true }).fill(QUOTA_TITLE);
+      const body = page.getByLabel("Текст новости", { exact: true });
       await body.fill(QUOTA_BODY);
+      // KB-015 added the field clear button after the textarea, so the keyboard
+      // path to submit is one more Tab than before; none of them may drop input.
       await body.press("Tab");
+      await expect(page.getByRole("button", { name: "Очистить текст новости" })).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(submit).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(alert).toHaveAttribute("role", "alert");
@@ -481,8 +492,8 @@ test.describe("сообщения о квоте", () => {
       await expect(alert).toHaveAttribute("data-tone", "info");
       await expect(alert).toHaveClass(/alert-info/);
 
-      await expect(page.getByLabel("Заголовок")).toHaveValue(QUOTA_TITLE);
-      await expect(page.getByLabel("Текст новости")).toHaveValue(QUOTA_BODY);
+      await expect(page.getByLabel("Заголовок", { exact: true })).toHaveValue(QUOTA_TITLE);
+      await expect(page.getByLabel("Текст новости", { exact: true })).toHaveValue(QUOTA_BODY);
       await expect(page.locator(".result")).toHaveCount(0);
       expect(mocked.calls()).toBe(3);
       if (viewport.width <= 375) {
@@ -502,7 +513,7 @@ test.describe("сообщения о квоте", () => {
     await expect(page.locator(".alert")).toHaveCount(0);
     await expect(page.locator(".result")).toBeVisible();
     await expect(page.getByText(/поиск находок недоступен/)).toBeVisible();
-    await expect(page.getByLabel("Заголовок")).toHaveValue(QUOTA_TITLE);
+    await expect(page.getByLabel("Заголовок", { exact: true })).toHaveValue(QUOTA_TITLE);
     await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
     expect(mocked.calls()).toBe(2);
   });
@@ -770,4 +781,269 @@ test.describe("визуализация уровня (KB-014)", () => {
       await page.screenshot({ path: `test-results/kb-014-withheld-${name}.png`, fullPage: true });
     });
   }
+});
+
+// clear asks first in a native modal dialog and then resets everything.
+function clearTitleButton(page: Page) {
+  return page.getByRole("button", { name: "Очистить заголовок", exact: true });
+}
+
+function clearBodyButton(page: Page) {
+  return page.getByRole("button", { name: "Очистить текст новости", exact: true });
+}
+
+function titleField(page: Page) {
+  return page.getByLabel("Заголовок", { exact: true });
+}
+
+function bodyField(page: Page) {
+  return page.getByLabel("Текст новости", { exact: true });
+}
+
+/** Computed right padding of a textarea, in CSS pixels. */
+function rightPadding(locator: Locator) {
+  return locator.evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight));
+}
+
+test.describe("быстрая очистка формы", () => {
+  test("крестик очищает одно поле и не трогает второе и результат", async ({ page }) => {
+    await page.goto("/");
+    await titleField(page).fill(TITLE);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.locator(".result")).toBeVisible();
+
+    await clearTitleButton(page).click();
+
+    await expect(titleField(page)).toHaveValue("");
+    await expect(bodyField(page)).toHaveValue(BODY);
+    // The last result is untouched: clearing is not a new analysis.
+    await expect(page.locator(".result")).toBeVisible();
+    await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
+    // The caret returns to the cleared field so a new text can be pasted at once.
+    await expect(titleField(page)).toBeFocused();
+    await expect(clearTitleButton(page)).toHaveCount(0);
+    await expect(clearBodyButton(page)).toBeVisible();
+  });
+
+  test("крестик убирает ошибку только своего поля", async ({ page }) => {
+    const longTitle = "а".repeat(401);
+    const longBody = "б".repeat(6001);
+    await page.goto("/");
+    await titleField(page).fill(longTitle);
+    await bodyField(page).fill(longBody);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.locator("#title-error")).toContainText("Максимум 400");
+    await expect(page.locator("#body-error")).toContainText("Максимум 6000");
+
+    await clearTitleButton(page).click();
+
+    await expect(page.locator("#title-error")).toHaveCount(0);
+    await expect(page.locator("#body-error")).toContainText("Максимум 6000");
+    await expect(bodyField(page)).toHaveValue(longBody);
+    // The other field still has an issue; the focus guard keeps the caret in the
+    // field the user just cleared instead of moving it to that remaining error.
+    await expect(titleField(page)).toBeFocused();
+  });
+
+  test("крестики видны только у непустых полей и освобождают место тексту", async ({ page }) => {
+    await page.goto("/");
+    await expect(clearTitleButton(page)).toHaveCount(0);
+    await expect(clearBodyButton(page)).toHaveCount(0);
+    const basePadding = await rightPadding(titleField(page));
+
+    await titleField(page).fill("Заголовок без текста");
+    await expect(clearTitleButton(page)).toBeVisible();
+    await expect(clearBodyButton(page)).toHaveCount(0);
+    // Visual evidence for KB-015: the × inside the title field.
+    await page.screenshot({ path: "test-results/kb-015-field-clear.png" });
+    // Text never runs under the button: the reserved padding beats its width.
+    const buttonWidth = await clearTitleButton(page).evaluate(
+      (element) => element.getBoundingClientRect().width,
+    );
+    expect(buttonWidth).toBeGreaterThanOrEqual(24);
+    expect(await rightPadding(titleField(page))).toBeGreaterThan(buttonWidth);
+
+    // A whitespace-only field is still raw content the user can clear.
+    await titleField(page).fill("   ");
+    await expect(clearTitleButton(page)).toBeVisible();
+
+    await clearTitleButton(page).click();
+    await expect(titleField(page)).toHaveValue("");
+    await expect(clearTitleButton(page)).toHaveCount(0);
+    await expect.poll(() => rightPadding(titleField(page))).toBe(basePadding);
+  });
+
+  // The form-wide clear always asks first: three cancel exits must keep every
+  // byte of input, the confirmation must drop the fields, the last result, the
+  // issues and the notices in one go.
+  for (const [name, viewport] of [
+    ["wide", { width: 1280, height: 900 }],
+    ["narrow", { width: 375, height: 667 }],
+  ] as const) {
+    test(`общая очистка проходит через модалку (${name})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      const dialog = page.locator("dialog.clear-dialog");
+      const confirm = dialog.getByRole("button", { name: "Очистить", exact: true });
+      const cancel = dialog.getByRole("button", { name: "Отменить", exact: true });
+      const opener = page.getByRole("button", { name: "Очистить форму", exact: true });
+
+      // Nothing to clear on the pristine form, so the button does not exist.
+      await expect(opener).toHaveCount(0);
+      await titleField(page).fill(TITLE);
+      await bodyField(page).fill(BODY);
+      await page.getByRole("button", { name: "Разобрать" }).click();
+      await expect(page.locator(".result")).toBeVisible();
+      await expect(opener).toBeVisible();
+
+      // 1) Escape cancels and returns the focus to the button that opened it.
+      await opener.click();
+      await expect(dialog).toBeVisible();
+      for (const listed of [
+        "Заголовок",
+        "Текст новости",
+        "результат разбора",
+        "ошибки",
+        "уведомления",
+      ]) {
+        await expect(dialog).toContainText(listed);
+      }
+      await expect(cancel).toBeFocused();
+      // A real modal: opened with showModal, so the page behind it is inert.
+      expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
+      // The confirming button shares the primary look of «Разобрать».
+      const [confirmColor, submitColor] = await Promise.all([
+        confirm.evaluate((element) => getComputedStyle(element).backgroundColor),
+        page
+          .getByRole("button", { name: "Разобрать" })
+          .evaluate((element) => getComputedStyle(element).backgroundColor),
+      ]);
+      expect(confirmColor).toBe(submitColor);
+      if (viewport.width <= 375) {
+        // The dialog itself must fit the narrow screen, not just scroll on it.
+        const box = await dialog.boundingBox();
+        expect(box).not.toBeNull();
+        if (box) {
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(375);
+          expect(box.y + box.height).toBeLessThanOrEqual(667);
+        }
+        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(scrollWidth).toBeLessThanOrEqual(375);
+      } else {
+        // Visual evidence for KB-015: the confirmation dialog with its wording.
+        await page.screenshot({ path: "test-results/kb-015-clear-modal.png" });
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(titleField(page)).toHaveValue(TITLE);
+      await expect(bodyField(page)).toHaveValue(BODY);
+      await expect(page.locator(".result")).toBeVisible();
+      await expect(opener).toBeFocused();
+
+      // 2) A backdrop click is a cancellation too.
+      await opener.click();
+      await expect(dialog).toBeVisible();
+      await page.mouse.click(2, 2);
+      await expect(dialog).toBeHidden();
+      await expect(titleField(page)).toHaveValue(TITLE);
+      await expect(bodyField(page)).toHaveValue(BODY);
+      await expect(page.locator(".result")).toBeVisible();
+      await expect(opener).toBeFocused();
+
+      // 3) So is the explicit «Отменить».
+      await opener.click();
+      await expect(dialog).toBeVisible();
+      await cancel.click();
+      await expect(dialog).toBeHidden();
+      await expect(titleField(page)).toHaveValue(TITLE);
+      await expect(bodyField(page)).toHaveValue(BODY);
+      await expect(opener).toBeFocused();
+
+      // 4) Confirming drops the fields, the result and the button itself.
+      await opener.click();
+      await expect(dialog).toBeVisible();
+      await confirm.click();
+      await expect(dialog).toBeHidden();
+      await expect(titleField(page)).toHaveValue("");
+      await expect(bodyField(page)).toHaveValue("");
+      await expect(page.locator(".result")).toHaveCount(0);
+      await expect(clearTitleButton(page)).toHaveCount(0);
+      await expect(clearBodyButton(page)).toHaveCount(0);
+      // The opener unmounts with the content it cleared.
+      await expect(opener).toHaveCount(0);
+      await expect(titleField(page)).toBeFocused();
+    });
+  }
+
+  test("общая очистка сбрасывает ошибки и уведомления", async ({ page }) => {
+    await page.goto("/");
+    const dialog = page.locator("dialog.clear-dialog");
+    const confirm = dialog.getByRole("button", { name: "Очистить", exact: true });
+    const opener = page.getByRole("button", { name: "Очистить форму", exact: true });
+
+    // (a) Client-side required errors on both fields.
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.locator("#title-error")).toBeVisible();
+    await expect(page.locator("#body-error")).toBeVisible();
+    await expect(opener).toBeVisible();
+    await opener.click();
+    await confirm.click();
+    await expect(page.locator("#title-error")).toHaveCount(0);
+    await expect(page.locator("#body-error")).toHaveCount(0);
+    await expect(opener).toHaveCount(0);
+    await expect(titleField(page)).toBeFocused();
+
+    // (b) A quota refusal notice with the entered text still in place.
+    await mockQuota(page, [quotaRefusal("ip-cooldown", "19")]);
+    await submitQuotaForm(page);
+    const alert = page.locator(".alert");
+    await expect(alert).toContainText("не больше одного разбора в 20 секунд");
+    await expect(opener).toBeVisible();
+    await opener.click();
+    await expect(dialog).toBeVisible();
+    await confirm.click();
+    await expect(alert).toHaveCount(0);
+    await expect(titleField(page)).toHaveValue("");
+    await expect(bodyField(page)).toHaveValue("");
+    await expect(opener).toHaveCount(0);
+  });
+
+  test("во время разбора кнопки очистки недоступны", async ({ page }) => {
+    // A held response keeps the form pending long enough to inspect it; the
+    // modeled 503 is the admission refusal the form already knows how to show.
+    await page.route("**/api/analyze", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({
+        status: 503,
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+        body: JSON.stringify({
+          code: "analysis-admission-unavailable",
+          message: "Сервер не настроен.",
+          issues: [],
+        }),
+      });
+    });
+    await page.goto("/");
+    const opener = page.getByRole("button", { name: "Очистить форму", exact: true });
+    await titleField(page).fill(TITLE);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+
+    // Running analysis: no clearing control at all, not even disabled ones.
+    await expect(page.getByRole("button", { name: "Разбираем…" })).toBeDisabled();
+    await expect(clearTitleButton(page)).toHaveCount(0);
+    await expect(clearBodyButton(page)).toHaveCount(0);
+    await expect(opener).toHaveCount(0);
+
+    // Once it settles the fields still hold the text, so the controls come back.
+    await expect(page.locator(".alert")).toContainText("Проверка квот временно недоступна");
+    await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
+    await expect(titleField(page)).toHaveValue(TITLE);
+    await expect(bodyField(page)).toHaveValue(BODY);
+    await expect(clearTitleButton(page)).toBeVisible();
+    await expect(clearBodyButton(page)).toBeVisible();
+    await expect(opener).toBeVisible();
+  });
 });

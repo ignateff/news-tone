@@ -73,7 +73,8 @@ h1 {
   font-size: 0.9rem;
   margin-top: 0.3rem;
 }
-button[type="submit"] {
+button[type="submit"],
+.button-primary {
   background: #1a56db;
   color: #fff;
   border: 0;
@@ -83,7 +84,8 @@ button[type="submit"] {
   font-weight: 600;
   cursor: pointer;
 }
-button[type="submit"]:disabled {
+button[type="submit"]:disabled,
+.button-primary:disabled {
   opacity: 0.55;
   cursor: wait;
 }
@@ -326,4 +328,97 @@ button[type="submit"]:disabled {
 .rejected-note {
   color: #66665f;
   font-size: 0.9rem;
+}
+
+/* KB-015: quick clearing — per-field × buttons inside a positioned wrapper. */
+.field-control {
+  position: relative;
+}
+.field textarea[data-clearable="true"] {
+  padding-right: 2.6rem;
+}
+.field-clear {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid #b9b9b2;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #44443f;
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.field-clear:hover {
+  background: #f0f0ec;
+  color: #1a1a18;
+}
+@media (max-width: 30rem) {
+  .field-clear {
+    top: 0.3rem;
+    right: 0.3rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 1rem;
+  }
+  .field textarea[data-clearable="true"] {
+    padding-right: 2.25rem;
+  }
+}
+
+/* KB-015: form-wide clearing — action row, secondary button and the native
+   dialog that confirms what is about to be dropped. */
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.button-secondary {
+  background: #fff;
+  color: #1a1a18;
+  border: 1px solid #b9b9b2;
+  border-radius: 0.5rem;
+  padding: 0.7rem 1.4rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button-secondary:hover {
+  background: #f0f0ec;
+}
+.button-secondary:focus-visible,
+.button-primary:focus-visible,
+.field-clear:focus-visible {
+  outline: 2px solid #1a56db;
+  outline-offset: 2px;
+}
+.clear-dialog {
+  padding: 0;
+  border: 1px solid #d8d8d1;
+  border-radius: 0.75rem;
+  max-width: min(28rem, calc(100vw - 2rem));
+  background: #fff;
+  color: inherit;
+}
+.clear-dialog::backdrop {
+  background: rgba(26, 26, 24, 0.45);
+}
+.clear-dialog-body {
+  padding: 1.25rem;
+}
+.clear-dialog h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+}
+.clear-dialog p {
+  margin: 0 0 1.25rem;
+  color: #44443f;
 }
