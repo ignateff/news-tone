@@ -14,7 +14,7 @@
 - Проверки: `pnpm lint` (oxlint), `pnpm format:check` (oxfmt), `pnpm knip`, `pnpm typecheck`
 - Тесты: `pnpm test:unit` (shared), `pnpm test:contract` (Fastify HTTP + транспортные адаптеры), `pnpm e2e` (Playwright/Chromium с детерминированными моделями)
 - Сборка: `pnpm build` (shared → api → web)
-- Секреты: `pnpm secrets:check` (gitleaks); коммиты — только scope `KB-006`, `KB-007` или `KB-008` (commitlint)
+- Секреты: `pnpm secrets:check` (gitleaks); коммиты — только scope `KB-006`, `KB-007`, `KB-008`, `KB-009` или `KB-010` (commitlint)
 - Точки входа: `contract/main.tsp`, `apps/api/src/server.ts`, `apps/api/src/app.ts` (`buildApp`), допуск — `apps/api/src/admission/*`, профиль стоимости — `apps/api/src/models/cost-profile.ts`, `apps/web/src/app/page.tsx`, форма — `apps/web/src/app/_components/AnalyzeForm.tsx`
 - Ключ моделей (`OPENCODE_API_KEY`, fallback `JEV_OPENCODE_API_KEY`) используют только Fastify и `pnpm eval:fallback` (живой прогон на синтетике); в браузер он не попадает. Пример: `.env.example`.
 - Квоты: `pnpm dev` — явный локальный режим (`NODE_ENV=development` + `ANALYSIS_QUOTAS_DISABLED=1`), без SQLite и лимитов. Любой другой режим закрыт, пока не заданы `ANALYSIS_DAILY_BUDGET_MICROUSD`, `ANALYSIS_MAX_COST_MICROUSD`, `ANALYSIS_SQLITE_PATH`, `ANALYSIS_IP_HASH_KEY` (и при необходимости `ANALYSIS_TRUSTED_PROXIES`); подробности и расчёт резерва — в `README.md`, ADR 0002 и ADR 0006.

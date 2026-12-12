@@ -208,7 +208,7 @@ docker run -d --init -p 3000:3000 \
 | `pnpm smoke:provider`            | один живой запрос к Jev после сборки (без ключа — код 2)                |
 | `pnpm secrets:check`             | gitleaks по рабочему дереву (в CI — также по коммитам)                  |
 
-Коммиты требуют scope `KB-006`, `KB-007`, `KB-008` или `KB-009` (commitlint) и проходят проверку секретов в pre-commit (husky).
+Коммиты требуют scope `KB-006`, `KB-007`, `KB-008`, `KB-009` или `KB-010` (commitlint) и проходят проверку секретов в pre-commit (husky).
 
 CI (`.github/workflows/ci.yml`) повторяет эти гейты после frozen install с Node 24, pnpm 10.19.0 и Go, без ключей и без обращения к моделям. Отдельная job `container` собирает образ и гоняет `pnpm test:container` (hadolint + дымовые проверки в Docker), поэтому сломанный `Dockerfile` или утёкший в слой секрет не доедет до релизного тега.
 
