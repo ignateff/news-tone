@@ -1,6 +1,6 @@
 # news-tone
 
-Оценка подачи русскоязычных новостей: приёмы манипуляции с дословными цитатами и уровень «желтизны». Монорепозиторий: `apps/api` (Fastify), `apps/web` (Next.js), `packages/shared` (рубрика и проверка находок).
+Оценка подачи русскоязычных новостей: приёмы манипуляции с дословными цитатами и уровень «желтизны». Монорепозиторий: `apps/api` (Fastify), `apps/web` (Next.js + Mantine), `packages/shared` (рубрика и проверка находок).
 
 Проект вырос из прототипа `ignateff/proto-news-tone`; файлы `rubric.json` и логика `assessEvidence` перенесены оттуда (рубрика скопирована побайтно и не изменяется).
 
@@ -210,7 +210,7 @@ docker run -d --init -p 3000:3000 \
 | `pnpm smoke:provider`            | один живой запрос к Jev после сборки (без ключа — код 2)                |
 | `pnpm secrets:check`             | gitleaks по рабочему дереву (в CI — также по коммитам)                  |
 
-Коммиты требуют scope `KB-006`, `KB-007`, `KB-008`, `KB-009`, `KB-010`, `KB-011` или `KB-014` (commitlint) и проходят проверку секретов в pre-commit (husky).
+Коммиты требуют scope `KB-006`, `KB-007`, `KB-008`, `KB-009`, `KB-010`, `KB-011`, `KB-014`, `KB-015` или `KB-016` (commitlint) и проходят проверку секретов в pre-commit (husky).
 
 CI (`.github/workflows/ci.yml`) повторяет эти гейты после frozen install с Node 24, pnpm 10.19.0 и Go, без ключей и без обращения к моделям. Отдельная job `container` собирает образ и гоняет `pnpm test:container` (hadolint + дымовые проверки в Docker), поэтому сломанный `Dockerfile` или утёкший в слой секрет не доедет до релизного тега.
 
@@ -237,7 +237,7 @@ Jev присылает вероятности уровней `answers.tone.proba
 - `generated/` — сгенерированные OpenAPI и Orval-клиент; не редактировать вручную, перегенерировать `pnpm generate`.
 - `packages/shared` — неизменная `rubric.json`, `assessEvidence`, подписи уровней.
 - `apps/api` — Fastify (`buildApp`), валидация, адаптеры моделей; единственный публичный слушатель в контейнере (`src/http/web-proxy.ts` — прокси веб-ветки на loopback).
-- `apps/web` — форма Next.js App Router (`lang="ru"`), локальный rewrite `/api/*` на Fastify только в dev/e2e, standalone-сборка для образа; результат разбора показывает цветную шкалу уровня (`apps/web/src/app/_components/AnalysisResult.tsx`, палитра уровней в `globals.css`).
+- `apps/web` — форма Next.js App Router (`lang="ru"`), UI-фундамент на Mantine (`@mantine/core` + тема `apps/web/src/app/theme.ts`, провайдер `ThemeProvider.tsx`, шапка `_components/AppHeader.tsx`), локальный rewrite `/api/*` на Fastify только в dev/e2e, standalone-сборка для образа; результат разбора показывает цветную шкалу уровня (`apps/web/src/app/_components/AnalysisResult.tsx`, палитра уровней в `globals.css`).
 - `Dockerfile`, `.dockerignore`, `scripts/container-entrypoint.sh` — образ и входная точка (два процесса, том счётчиков, остановка по бюджету).
 
 ## Ограничения среза

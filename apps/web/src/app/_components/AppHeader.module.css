@@ -1,0 +1,95 @@
+/*
+ * Header layout values that Mantine props cannot express: the hover colour
+ * change of the text button, the responsive bar height and the narrow-screen
+ * icon-only mode. Every colour and size comes from theme variables or from the
+ * approved prototype (`news-tone.prototype.html`, `header`, `.brand`, `.help`,
+ * `.divider`); no literal colours live here.
+ */
+
+.header {
+  background: var(--mantine-color-default);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-md);
+  height: 72px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 23px;
+  font-weight: 770;
+  letter-spacing: -0.055em;
+  color: var(--mantine-color-text);
+}
+
+.mark {
+  display: block;
+  width: 35px;
+  height: 35px;
+  flex: none;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
+}
+
+.help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 550;
+  line-height: 1.28;
+  color: var(--news-tone-text);
+  transition: color 0.15s ease;
+}
+
+.help:hover {
+  color: var(--mantine-color-anchor);
+}
+
+.divider {
+  width: 1px;
+  height: 22px;
+  background: var(--mantine-color-default-border);
+  margin-inline: 10px 2px;
+}
+
+.dot {
+  border-radius: 50%;
+  flex: none;
+}
+
+/* The prototype shrinks the bar and hides the guide label on narrow screens. */
+@media (max-width: 45em) {
+  .bar {
+    height: 60px;
+  }
+}
+
+@media (max-width: 24.375em) {
+  .help {
+    width: 35px;
+    gap: 0;
+  }
+
+  .helpLabel,
+  .divider {
+    display: none;
+  }
+
+  .tools {
+    gap: 2px;
+  }
+}

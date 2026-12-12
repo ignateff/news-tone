@@ -10,6 +10,14 @@
   --level-withheld: #9a9a92;
   /* Accent of the currently published level; grey when nothing is published. */
   --accent: var(--level-withheld);
+  /* Panel radius consumed by the Mantine theme (`theme.radius.round`). The
+     theme cannot express media queries, so the responsive step lives here. */
+  --news-tone-round: 20px;
+}
+@media (max-width: 45em) {
+  :root {
+    --news-tone-round: 16px;
+  }
 }
 .result[data-level="none"] {
   --accent: var(--level-none);
@@ -30,6 +38,8 @@ body {
   margin: 0;
   background: #f6f6f4;
   color: #1a1a18;
+  /* Prototype tracking; it has no slot in the Mantine theme. */
+  letter-spacing: -0.012em;
 }
 main {
   max-width: 44rem;
