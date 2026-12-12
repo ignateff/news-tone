@@ -270,16 +270,199 @@ test.describe("форма разбора", () => {
     await page.screenshot({ path: "test-results/kb-011-primary-mobile.png", fullPage: true });
   });
 
-  test("пустая форма показывает ошибки полей и фокус на заголовке", async ({ page }) => {
+  test("пустая форма показывает обязательное уведомление и фокус на заголовке", async ({
+    page,
+  }) => {
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/analyze") posts.push(request.url());
+    });
     await page.goto("/");
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expect(page.locator("#title-error")).toContainText("Укажите заголовок");
-    await expect(page.locator("#body-error")).toContainText("Укажите заголовок");
-    await expect(page.getByLabel("Заголовок", { exact: true })).toBeFocused();
-    // The local required check also handles whitespace-only input.
-    await page.getByLabel("Заголовок", { exact: true }).fill("   ");
+
+    const required = page.locator("#required");
+    await expect(required).toBeVisible();
+    await expect(required).toHaveAttribute("role", "alert");
+    await expect(required).toContainText("Укажите заголовок или текст новости.");
+    // Both fields are marked invalid, and the one message is not repeated under
+    // each of them.
+    await expect(titleField(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(bodyField(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#title-error")).toHaveCount(0);
+    await expect(page.locator("#body-error")).toHaveCount(0);
+    await expect(titleField(page)).toBeFocused();
+    // An empty form is rejected before any request is made.
+    expect(posts).toHaveLength(0);
+    // The notice wears the prototype's tinted-mark colour from the theme.
+    expect(await required.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+      await themeToken(page, "--mantine-color-red-light", "background-color"),
+    );
+
+    // The notice disappears as soon as one field carries content; whitespace
+    // only is still an empty form.
+    await titleField(page).fill("   ");
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expect(page.locator("#title-error")).toBeVisible();
+    await expect(required).toBeVisible();
+    await titleField(page).fill(TITLE);
+    await expect(required).toHaveCount(0);
+    await expect(titleField(page)).not.toHaveAttribute("aria-invalid", "true");
+    expect(posts).toHaveLength(0);
+  });
+
+  test("превышение лимита заголовка: сообщение, счётчик и блокировка отправки", async ({
+    page,
+  }) => {
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/analyze") posts.push(request.url());
+    });
+    await page.goto("/");
+    // `#title-error` is the id the form gives the Mantine field error, so the
+    // message can be located without depending on Mantine's generated ids.
+    const error = page.locator("#title-error");
+
+    // At rest the counter only reports the length of the field.
+    await expect(titleField(page)).toHaveAccessibleDescription(/0 \/ 400/);
+
+    // One sign over the limit: the message, the counter and aria wiring.
+    await titleField(page).fill("а".repeat(401));
+    await expect(error).toBeVisible();
+    await expect(error).toContainText("Сократите заголовок на 1 знак.");
+    await expect(titleField(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(titleField(page)).toHaveAccessibleDescription(/401 \/ 400/);
+    await expect(titleField(page)).toHaveAccessibleDescription(/Сократите заголовок/);
+    // The pasted material is never truncated, and the invalid field is styled.
+    await expect(titleField(page)).toHaveValue("а".repeat(401));
+    // Mantine transitions border-color over 100ms, so a one-shot read can catch
+    // the old border mid-transition; the comparison retries until it settles.
+    await expect
+      .poll(async () => {
+        const [titleBorder, bodyBorder] = await Promise.all(
+          [titleField(page), bodyField(page)].map((field) =>
+            field.evaluate((element) => getComputedStyle(element).borderTopColor),
+          ),
+        );
+        return titleBorder !== bodyBorder;
+      })
+      .toBe(true);
+    // Nothing reached the network, and the caret sits in the offending field.
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(titleField(page)).toBeFocused();
+    expect(posts).toHaveLength(0);
+
+    // Russian pluralisation of the amount of signs to remove.
+    for (const [length, message] of [
+      [402, "Сократите заголовок на 2 знака."],
+      [405, "Сократите заголовок на 5 знаков."],
+      [422, "Сократите заголовок на 22 знака."],
+      [411, "Сократите заголовок на 11 знаков."],
+    ] as const) {
+      await titleField(page).fill("а".repeat(length));
+      await expect(error).toContainText(message);
+    }
+
+    // Counters read `1 234 / 400` past the first thousand (the grouping separator
+    // is a non-breaking space in ru-RU, so the assertion accepts any space).
+    await titleField(page).fill("а".repeat(1234));
+    await expect(titleField(page)).toHaveAccessibleDescription(/1\s234 \/ 400/);
+    await expect(error).toContainText("Сократите заголовок на 834 знака.");
+
+    // Fixing the field drops the message without a new submission.
+    await titleField(page).fill(TITLE);
+    await expect(error).toHaveCount(0);
+    await expect(titleField(page)).not.toHaveAttribute("aria-invalid", "true");
+    expect(posts).toHaveLength(0);
+  });
+
+  test("превышение лимита текста новости и подсчёт по code points", async ({ page }) => {
+    await page.goto("/");
+    await titleField(page).fill(TITLE);
+
+    // Emoji are single code points, so 400 of them are exactly the limit even
+    // though they are 800 UTF-16 units long.
+    await bodyField(page).fill("😀".repeat(400));
+    await expect(bodyField(page)).toHaveAccessibleDescription(/400 \/ 6\s000/);
+    await expect(page.locator("#body-error")).toHaveCount(0);
+
+    await bodyField(page).fill("😀".repeat(6001));
+    await expect(page.locator("#body-error")).toContainText("Сократите текст новости на 1 знак.");
+    await expect(bodyField(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(titleField(page)).not.toHaveAttribute("aria-invalid", "true");
+    await expect(bodyField(page)).toHaveValue("😀".repeat(6001));
+  });
+
+  test("серверный 400 invalid_input показывается в ошибках полей", async ({ page }) => {
+    await page.route("**/api/analyze", (route) =>
+      route.fulfill({
+        status: 400,
+        headers: { "content-type": "application/json", "cache-control": "no-store" },
+        body: JSON.stringify({
+          code: "invalid_input",
+          message: "Поля заполнены неверно.",
+          issues: [
+            { field: "title", message: "Максимум 400 знаков для поля «Заголовок»." },
+            { field: "body", message: "Максимум 6000 знаков для поля «Текст новости»." },
+            { field: "request", message: "Поля заполнены неверно." },
+          ],
+        }),
+      }),
+    );
+    await page.goto("/");
+    await titleField(page).fill(TITLE);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+
+    // The server remains authoritative: its issues land in the same field slots
+    // as the live limits, plus the request-level notice.
+    await expect(page.locator("#title-error")).toContainText("Максимум 400 знаков");
+    await expect(page.locator("#body-error")).toContainText("Максимум 6000 знаков");
+    const alert = page.locator("[data-tone]");
+    await expect(alert).toContainText("Поля заполнены неверно.");
+    await expect(alert).toHaveAttribute("data-tone", "error");
+    await expect(titleField(page)).toBeFocused();
+
+    // Editing a field drops its own issue and keeps the rest.
+    await bodyField(page).fill(`${BODY} Ещё одно предложение.`);
+    await expect(page.locator("#body-error")).toHaveCount(0);
+    await expect(page.locator("#title-error")).toContainText("Максимум 400 знаков");
+    await expect(alert).toContainText("Поля заполнены неверно.");
+  });
+
+  test("тёмная схема: форма и ошибки читаются", async ({ page }) => {
+    const crashes: string[] = [];
+    page.on("pageerror", (error) => crashes.push(error.message));
+    await page.goto("/");
+    // The scheme is a user preference, and the header toggle is the way a visitor
+    // changes it mid-session.
+    await page.getByRole("button", { name: "Тёмная тема" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "dark");
+
+    // The theme's dark variables reach the form: a dark surface, light ink.
+    await expect(titleField(page)).toBeVisible();
+    await expect(bodyField(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Разобрать" })).toBeVisible();
+    const [surface, ink] = await Promise.all([
+      titleField(page).evaluate((element) => getComputedStyle(element).backgroundColor),
+      titleField(page).evaluate((element) => getComputedStyle(element).color),
+    ]);
+    expect(luminanceOf(surface)).toBeLessThan(0.3);
+    expect(luminanceOf(ink)).toBeGreaterThan(0.6);
+
+    // Errors stay visible in the opposite scheme, in that scheme's own token.
+    await titleField(page).fill("а".repeat(401));
+    const error = page.locator("#title-error");
+    await expect(error).toContainText("Сократите заголовок на 1 знак.");
+    await expect(error).toBeVisible();
+    expect(await error.evaluate((element) => getComputedStyle(element).color)).toBe(
+      await themeToken(page, "--mantine-color-error"),
+    );
+
+    // One valid submission still works against the real deterministic models.
+    await titleField(page).fill(TITLE);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expectClickbaitFinding(page);
+    expect(crashes).toEqual([]);
   });
 
   test("только заголовок показывает цитату без уровня", async ({ page }) => {
@@ -317,16 +500,17 @@ test.describe("форма разбора", () => {
     await expect(submit).toBeEnabled();
   });
 
-  test("ошибка API не ломает следующую валидную отправку", async ({ page }) => {
+  test("клиентская ошибка лимита не мешает следующей валидной отправке", async ({ page }) => {
     await page.goto("/");
-    // Too-long title triggers server too_long issue
-    await page.getByLabel("Заголовок", { exact: true }).fill("а".repeat(401));
+    // A title one sign over the limit is refused by the form itself.
+    await titleField(page).fill("а".repeat(401));
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expect(page.locator("#title-error")).toContainText("Максимум 400");
-    await expect(page.getByLabel("Заголовок", { exact: true })).toBeFocused();
-    // Fix and resubmit
-    await page.getByLabel("Заголовок", { exact: true }).fill(TITLE);
-    await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
+    await expect(page.locator("#title-error")).toContainText("Сократите заголовок на 1 знак.");
+    await expect(titleField(page)).toBeFocused();
+    // Fixing the field and resubmitting works as if the error never existed.
+    await titleField(page).fill(TITLE);
+    await expect(page.locator("#title-error")).toHaveCount(0);
+    await bodyField(page).fill(BODY);
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator("blockquote", { hasText: "ШОК: цены рухнули" })).toBeVisible();
     await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
@@ -392,6 +576,16 @@ async function submitQuotaForm(page: Page) {
   await page.getByRole("button", { name: "Разобрать" }).click();
 }
 
+/** Computed background of a notice: the two tones are told apart by colour. */
+function noticeBackground(locator: Locator) {
+  return locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+}
+
+/** The rendered icon of a notice: the two tones are told apart by their mark. */
+function noticeIcon(locator: Locator) {
+  return locator.locator(".mantine-Alert-icon").innerHTML();
+}
+
 test.describe("сообщения о квоте", () => {
   for (const [reason, refusal, expected] of [
     [
@@ -435,7 +629,7 @@ test.describe("сообщения о квоте", () => {
       await page.goto("/");
       await submitQuotaForm(page);
 
-      const alert = page.locator(".alert");
+      const alert = page.locator("[data-tone]");
       await expect(alert).toBeVisible();
       await expect(alert).toHaveAttribute("role", "alert");
       for (const text of expected) await expect(alert).toContainText(text);
@@ -467,22 +661,27 @@ test.describe("сообщения о квоте", () => {
       ]);
       await page.setViewportSize(viewport);
       await page.goto("/");
-      const alert = page.locator(".alert");
+      const alert = page.locator("[data-tone]");
       const submit = page.getByRole("button", { name: "Разобрать" });
 
       await page.getByLabel("Заголовок", { exact: true }).fill(QUOTA_TITLE);
       const body = page.getByLabel("Текст новости", { exact: true });
       await body.fill(QUOTA_BODY);
-      // KB-015 added the field clear button after the textarea, so the keyboard
-      // path to submit is one more Tab than before; none of them may drop input.
+      // The field clear button sits inside the input, the form-wide clear button
+      // leads the action row and submit closes it; the keyboard path to submit is
+      // two Tabs longer than before KB-015, and none of them may drop input.
       await body.press("Tab");
       await expect(page.getByRole("button", { name: "Очистить текст новости" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Очистить форму" })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(submit).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(alert).toHaveAttribute("role", "alert");
       await expect(alert).toContainText("не больше одного разбора в 20 секунд");
       await expect(alert).toHaveAttribute("data-tone", "error");
+      const errorBackground = await noticeBackground(alert);
+      const errorIcon = await noticeIcon(alert);
 
       await submit.click();
       await expect(alert).toContainText("Дневной потолок расходов сервиса исчерпан");
@@ -490,7 +689,9 @@ test.describe("сообщения о квоте", () => {
       await submit.click();
       await expect(alert).toContainText("Проверка квот временно недоступна");
       await expect(alert).toHaveAttribute("data-tone", "info");
-      await expect(alert).toHaveClass(/alert-info/);
+      // The info tone is not just a label: it reads differently at a glance.
+      expect(await noticeBackground(alert)).not.toBe(errorBackground);
+      expect(await noticeIcon(alert)).not.toBe(errorIcon);
 
       await expect(page.getByLabel("Заголовок", { exact: true })).toHaveValue(QUOTA_TITLE);
       await expect(page.getByLabel("Текст новости", { exact: true })).toHaveValue(QUOTA_BODY);
@@ -507,10 +708,10 @@ test.describe("сообщения о квоте", () => {
     const mocked = await mockQuota(page, [quotaRefusal("ip-cooldown", "20"), null]);
     await page.goto("/");
     await submitQuotaForm(page);
-    await expect(page.locator(".alert")).toBeVisible();
+    await expect(page.locator("[data-tone]")).toBeVisible();
 
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expect(page.locator(".alert")).toHaveCount(0);
+    await expect(page.locator("[data-tone]")).toHaveCount(0);
     await expect(page.locator(".result")).toBeVisible();
     await expect(page.getByText(/поиск находок недоступен/)).toBeVisible();
     await expect(page.getByLabel("Заголовок", { exact: true })).toHaveValue(QUOTA_TITLE);
@@ -783,7 +984,8 @@ test.describe("визуализация уровня (KB-014)", () => {
   }
 });
 
-// clear asks first in a native modal dialog and then resets everything.
+// The field-clear × buttons come from KB-015; the form-wide clear still asks
+// first, now in a Mantine `Modal`, and then resets everything.
 function clearTitleButton(page: Page) {
   return page.getByRole("button", { name: "Очистить заголовок", exact: true });
 }
@@ -803,6 +1005,36 @@ function bodyField(page: Page) {
 /** Computed right padding of a textarea, in CSS pixels. */
 function rightPadding(locator: Locator) {
   return locator.evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight));
+}
+
+/**
+ * The value a theme token resolves to in the current colour scheme, read from a
+ * throwaway element so the assertion compares against the theme, not a literal.
+ */
+function themeToken(page: Page, token: string, property: "color" | "background-color" = "color") {
+  return page.evaluate(
+    ([name, key]) => {
+      const probe = document.createElement("div");
+      probe.style.setProperty(key, `var(${name})`);
+      document.body.append(probe);
+      const value = getComputedStyle(probe).getPropertyValue(key);
+      probe.remove();
+      return value;
+    },
+    [token, property] as const,
+  );
+}
+
+/** Relative luminance of a computed colour, 0 (black) … 1 (white). */
+function luminanceOf(color: string): number {
+  const parts = (color.match(/[\d.]+/g) ?? []).map(Number);
+  // `color(srgb …)` reports 0…1, `rgb()` reports 0…255.
+  const scale = color.startsWith("color(") ? 1 : 255;
+  const [red = 0, green = 0, blue = 0] = parts
+    .slice(0, 3)
+    .map((channel) => channel / scale)
+    .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 test.describe("быстрая очистка формы", () => {
@@ -833,13 +1065,13 @@ test.describe("быстрая очистка формы", () => {
     await titleField(page).fill(longTitle);
     await bodyField(page).fill(longBody);
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expect(page.locator("#title-error")).toContainText("Максимум 400");
-    await expect(page.locator("#body-error")).toContainText("Максимум 6000");
+    await expect(page.locator("#title-error")).toContainText("Сократите заголовок на 1 знак.");
+    await expect(page.locator("#body-error")).toContainText("Сократите текст новости на 1 знак.");
 
     await clearTitleButton(page).click();
 
     await expect(page.locator("#title-error")).toHaveCount(0);
-    await expect(page.locator("#body-error")).toContainText("Максимум 6000");
+    await expect(page.locator("#body-error")).toContainText("Сократите текст новости на 1 знак.");
     await expect(bodyField(page)).toHaveValue(longBody);
     // The other field still has an issue; the focus guard keeps the caret in the
     // field the user just cleared instead of moving it to that remaining error.
@@ -855,8 +1087,8 @@ test.describe("быстрая очистка формы", () => {
     await titleField(page).fill("Заголовок без текста");
     await expect(clearTitleButton(page)).toBeVisible();
     await expect(clearBodyButton(page)).toHaveCount(0);
-    // Visual evidence for KB-015: the × inside the title field.
-    await page.screenshot({ path: "test-results/kb-015-field-clear.png" });
+    // Visual evidence for KB-017: the × inside the Mantine textarea.
+    await page.screenshot({ path: "test-results/kb-017-field-clear.png" });
     // Text never runs under the button: the reserved padding beats its width.
     const buttonWidth = await clearTitleButton(page).evaluate(
       (element) => element.getBoundingClientRect().width,
@@ -884,7 +1116,7 @@ test.describe("быстрая очистка формы", () => {
     test(`общая очистка проходит через модалку (${name})`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.goto("/");
-      const dialog = page.locator("dialog.clear-dialog");
+      const dialog = page.getByRole("dialog");
       const confirm = dialog.getByRole("button", { name: "Очистить", exact: true });
       const cancel = dialog.getByRole("button", { name: "Отменить", exact: true });
       const opener = page.getByRole("button", { name: "Очистить форму", exact: true });
@@ -910,16 +1142,27 @@ test.describe("быстрая очистка формы", () => {
         await expect(dialog).toContainText(listed);
       }
       await expect(cancel).toBeFocused();
-      // A real modal: opened with showModal, so the page behind it is inert.
-      expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
-      // The confirming button shares the primary look of «Разобрать».
-      const [confirmColor, submitColor] = await Promise.all([
+      // A real modal: announced as one, and the Tab cycle stays inside it.
+      await expect(dialog).toHaveAttribute("aria-modal", "true");
+      await expect(dialog).toHaveAccessibleName("Очистить форму?");
+      await page.keyboard.press("Tab");
+      await expect(confirm).toBeFocused();
+      await page.keyboard.press("Tab");
+      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(
+        true,
+      );
+      await expect(cancel).toBeFocused();
+      // The confirmation is destructive: it wears the theme's red token, not the
+      // primary blue of «Разобрать» (the prototype's `#confirmClear .primary`).
+      const [confirmColor, submitColor, redToken] = await Promise.all([
         confirm.evaluate((element) => getComputedStyle(element).backgroundColor),
         page
           .getByRole("button", { name: "Разобрать" })
           .evaluate((element) => getComputedStyle(element).backgroundColor),
+        themeToken(page, "--mantine-color-red-filled", "background-color"),
       ]);
-      expect(confirmColor).toBe(submitColor);
+      expect(confirmColor).toBe(redToken);
+      expect(confirmColor).not.toBe(submitColor);
       if (viewport.width <= 375) {
         // The dialog itself must fit the narrow screen, not just scroll on it.
         const box = await dialog.boundingBox();
@@ -932,8 +1175,8 @@ test.describe("быстрая очистка формы", () => {
         const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         expect(scrollWidth).toBeLessThanOrEqual(375);
       } else {
-        // Visual evidence for KB-015: the confirmation dialog with its wording.
-        await page.screenshot({ path: "test-results/kb-015-clear-modal.png" });
+        // Visual evidence for KB-017: the Mantine confirmation modal.
+        await page.screenshot({ path: "test-results/kb-017-clear-modal.png" });
       }
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
@@ -979,26 +1222,26 @@ test.describe("быстрая очистка формы", () => {
 
   test("общая очистка сбрасывает ошибки и уведомления", async ({ page }) => {
     await page.goto("/");
-    const dialog = page.locator("dialog.clear-dialog");
+    const dialog = page.getByRole("dialog");
     const confirm = dialog.getByRole("button", { name: "Очистить", exact: true });
     const opener = page.getByRole("button", { name: "Очистить форму", exact: true });
 
-    // (a) Client-side required errors on both fields.
+    // (a) The required notice on both fields.
     await page.getByRole("button", { name: "Разобрать" }).click();
-    await expect(page.locator("#title-error")).toBeVisible();
-    await expect(page.locator("#body-error")).toBeVisible();
+    await expect(page.locator("#required")).toBeVisible();
+    await expect(titleField(page)).toHaveAttribute("aria-invalid", "true");
     await expect(opener).toBeVisible();
     await opener.click();
     await confirm.click();
-    await expect(page.locator("#title-error")).toHaveCount(0);
-    await expect(page.locator("#body-error")).toHaveCount(0);
+    await expect(page.locator("#required")).toHaveCount(0);
+    await expect(titleField(page)).not.toHaveAttribute("aria-invalid", "true");
     await expect(opener).toHaveCount(0);
     await expect(titleField(page)).toBeFocused();
 
     // (b) A quota refusal notice with the entered text still in place.
     await mockQuota(page, [quotaRefusal("ip-cooldown", "19")]);
     await submitQuotaForm(page);
-    const alert = page.locator(".alert");
+    const alert = page.locator("[data-tone]");
     await expect(alert).toContainText("не больше одного разбора в 20 секунд");
     await expect(opener).toBeVisible();
     await opener.click();
@@ -1031,14 +1274,17 @@ test.describe("быстрая очистка формы", () => {
     await bodyField(page).fill(BODY);
     await page.getByRole("button", { name: "Разобрать" }).click();
 
-    // Running analysis: no clearing control at all, not even disabled ones.
-    await expect(page.getByRole("button", { name: "Разбираем…" })).toBeDisabled();
+    // Running analysis: the button carries the Mantine loader, and no clearing
+    // control exists at all — not even disabled ones.
+    const busy = page.getByRole("button", { name: "Разбираем…" });
+    await expect(busy).toBeDisabled();
+    await expect(busy.locator(".mantine-Button-loader")).toBeVisible();
     await expect(clearTitleButton(page)).toHaveCount(0);
     await expect(clearBodyButton(page)).toHaveCount(0);
     await expect(opener).toHaveCount(0);
 
     // Once it settles the fields still hold the text, so the controls come back.
-    await expect(page.locator(".alert")).toContainText("Проверка квот временно недоступна");
+    await expect(page.locator("[data-tone]")).toContainText("Проверка квот временно недоступна");
     await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
     await expect(titleField(page)).toHaveValue(TITLE);
     await expect(bodyField(page)).toHaveValue(BODY);
