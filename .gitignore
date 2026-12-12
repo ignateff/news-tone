@@ -26,3 +26,11 @@ screenshot-*.png
 *.sqlite3-journal
 *.sqlite3-wal
 *.sqlite3-shm
+
+.fusion/
+.fusion-knowledge/
+.pi/
+.worktrees/
+fusion.db
+fusion.db-wal
+fusion.db-shm
