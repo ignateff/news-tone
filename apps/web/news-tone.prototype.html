@@ -1,0 +1,1407 @@
+<!doctype html>
+<!-- Автономный прототип экрана разбора новости. Данные демонстрационные. -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Разбор новости · NewsTone — прототип</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: light;
+        --bg: #f3f6fb;
+        --paper: #fff;
+        --ink: #172136;
+        --text: #36445c;
+        --secondary: #64728a;
+        --border: #e2e8f1;
+        --wash: #f2f5fa;
+        --blue: #275be9;
+        --pale: #edf3ff;
+        --quote: #f3f7ff;
+        --hover: #194cd6;
+        --shadow: 0 3px 8px #2c497405, 0 1px 2px #2c497404;
+        --level0: #29bb8b;
+        --level1: #f4c335;
+        --level2: #ff923c;
+        --level3: #ff5058;
+        --red: #d82c40;
+        --marked: #ffeef0;
+        --round: 20px;
+        font:
+          16px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        letter-spacing: -0.012em;
+      }
+      :root.dark {
+        color-scheme: dark;
+        --bg: #111827;
+        --paper: #1a2335;
+        --ink: #f6f8ff;
+        --text: #d9e0ef;
+        --secondary: #acb9d1;
+        --border: #303d53;
+        --wash: #243148;
+        --blue: #92b3ff;
+        --pale: #253963;
+        --quote: #222f4a;
+        --red: #ff939a;
+        --marked: #502a37;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      blockquote {
+        margin: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        padding-bottom: 16px;
+      }
+      button,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+      }
+      button {
+        padding: 0;
+        border: 0;
+        cursor: pointer;
+        background: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        line-height: 1.28;
+        font-weight: 550;
+        font-size: 14px;
+        transition:
+          background 0.15s,
+          color 0.15s;
+      }
+      button:hover {
+        color: var(--blue);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--blue);
+        outline-offset: 3px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      svg {
+        display: block;
+      }
+      .icon {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .small .icon {
+        width: 17px;
+        height: 17px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .between {
+        justify-content: space-between;
+      }
+      .wrap {
+        width: min(1140px, 91%);
+        margin-inline: auto;
+      }
+      header {
+        background: var(--paper);
+        border-bottom: 1px solid var(--border);
+      }
+      header .wrap {
+        height: 72px;
+      }
+      .brand {
+        font-size: 23px;
+        font-weight: 770;
+        letter-spacing: -0.055em;
+        gap: 10px;
+      }
+      .brand svg {
+        width: 35px;
+        height: 35px;
+      }
+      .help {
+        font-size: 14px;
+        color: var(--text);
+        min-height: 40px;
+      }
+      .divider {
+        width: 1px;
+        height: 22px;
+        background: var(--border);
+        margin-inline: 10px 2px;
+      }
+      .square {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        color: var(--text);
+        flex: none;
+      }
+      .square:hover {
+        background: var(--wash);
+        color: var(--blue);
+      }
+      .primary {
+        background: #275be9;
+        color: #fff;
+        border-radius: 12px;
+        min-height: 44px;
+        padding: 0 19px;
+        font-size: 15px;
+        font-weight: 600;
+        box-shadow: 0 2px 3px #2451c214;
+      }
+      .primary:hover {
+        background: var(--hover);
+        color: white;
+      }
+      .primary .icon {
+        stroke-width: 2.1;
+      }
+      .page-title {
+        margin: 34px 0 22px;
+      }
+      h1 {
+        font-size: clamp(30px, 3vw, 38px);
+        line-height: 1.18;
+        letter-spacing: -0.043em;
+        font-weight: 720;
+      }
+      h2 {
+        font-size: 21px;
+        line-height: 1.3;
+        letter-spacing: -0.032em;
+        font-weight: 670;
+      }
+      .panel {
+        background: var(--paper);
+        border: 1px solid var(--border);
+        border-radius: var(--round);
+        box-shadow: var(--shadow);
+        min-width: 0;
+      }
+      .source {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 22px 26px;
+        margin-bottom: 22px;
+      }
+      .tile {
+        display: grid;
+        place-items: center;
+        border-radius: 12px;
+        width: 40px;
+        height: 40px;
+        background: var(--pale);
+        color: var(--blue);
+        flex: none;
+      }
+      .source .tile {
+        width: 48px;
+        height: 52px;
+        border-radius: 13px;
+      }
+      .source .tile .icon {
+        width: 25px;
+        height: 25px;
+      }
+      .source-copy {
+        min-width: 0;
+        flex: 1;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      .source-copy h2 {
+        font-size: 17px;
+        font-weight: 620;
+        letter-spacing: -0.018em;
+        line-height: 1.4;
+      }
+      .source-copy p {
+        font-size: 14px;
+        margin-top: 5px;
+        color: var(--secondary);
+        white-space: pre-wrap;
+      }
+      .source:not(.expanded) p {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .source.expanded {
+        align-items: flex-start;
+      }
+      .source.expanded p {
+        line-height: 1.65;
+        color: var(--text);
+      }
+      .source-tools {
+        gap: 6px;
+        margin-left: 6px;
+      }
+      .source-tools .square {
+        border: 1px solid var(--border);
+        width: 36px;
+        height: 36px;
+        color: var(--secondary);
+      }
+      .source-tools .square:hover {
+        color: var(--blue);
+      }
+      .link {
+        color: var(--blue);
+        font-size: 14px;
+        font-weight: 550;
+        min-height: 34px;
+      }
+      .link:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(338px, 34.6%) minmax(0, 1fr);
+        align-items: start;
+        gap: 22px;
+      }
+      .meter,
+      .findings {
+        padding: 26px 28px 0;
+      }
+      .meter {
+        position: sticky;
+        top: 18px;
+      }
+      .section-title {
+        min-height: 34px;
+        gap: 9px;
+      }
+      .info {
+        color: var(--secondary);
+        padding: 5px;
+        margin-left: -5px;
+        border-radius: 50%;
+      }
+      .gauge {
+        width: min(100%, 316px);
+        margin: 10px auto 28px;
+        position: relative;
+        font-variant-numeric: tabular-nums;
+      }
+      .dial {
+        width: 100%;
+        overflow: visible;
+      }
+      .dial text {
+        font-size: 15px;
+        font-weight: 590;
+        fill: var(--secondary);
+        text-anchor: middle;
+        dominant-baseline: central;
+      }
+      .ticks {
+        stroke: var(--secondary);
+        opacity: 0.52;
+        stroke-linecap: round;
+      }
+      .readout {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 40%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      .score {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: clamp(54px, 5vw, 66px);
+        font-weight: 690;
+        line-height: 1;
+        letter-spacing: -0.065em;
+      }
+      .score small {
+        font-size: 23px;
+        font-weight: 530;
+        color: var(--secondary);
+        letter-spacing: -0.035em;
+      }
+      .verdict {
+        border-radius: 24px;
+        padding: 5px 15px;
+        font-size: 16px;
+        font-weight: 620;
+        color: var(--red);
+        background: var(--marked);
+        line-height: 1.4;
+      }
+      .legend {
+        margin: 4px 0 17px;
+        display: grid;
+        gap: 9px;
+      }
+      .legend-line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 21px;
+        color: var(--text);
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      .legend-line i {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--dot);
+      }
+      .legend-line b {
+        margin-left: auto;
+        font-weight: 550;
+        color: var(--secondary);
+      }
+      .active,
+      .active b {
+        font-weight: 640;
+        color: var(--ink);
+      }
+      .meta {
+        font-size: 13px;
+        color: var(--secondary);
+        border-top: 1px solid var(--border);
+        padding: 17px 0 20px;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .meta span {
+        gap: 6px;
+      }
+      .meta strong {
+        font-weight: 600;
+        color: var(--text);
+      }
+      .count {
+        border-radius: 9px;
+        background: var(--pale);
+        color: var(--blue);
+        font-size: 14px;
+        font-weight: 650;
+        min-width: 27px;
+        text-align: center;
+        padding: 2px 6px;
+      }
+      .findings {
+        padding-bottom: 8px;
+      }
+      .findings .section-title {
+        margin-bottom: 8px;
+      }
+      .finding + .finding {
+        border-top: 1px solid var(--border);
+      }
+      .toggle {
+        min-height: 77px;
+        width: 100%;
+        text-align: left;
+        gap: 14px;
+        padding: 14px 0;
+        font-size: 17px;
+        font-weight: 625;
+        letter-spacing: -0.02em;
+      }
+      .tile .icon {
+        width: 22px;
+        height: 22px;
+      }
+      .tag {
+        font-size: 12px;
+        font-weight: 510;
+        color: var(--secondary);
+        padding: 4px 9px;
+        background: var(--wash);
+        border-radius: 7px;
+        letter-spacing: 0;
+        margin-left: auto;
+      }
+      .chevron {
+        color: var(--secondary);
+        transition: transform 0.18s;
+        flex: none;
+      }
+      [aria-expanded="true"] .chevron {
+        transform: rotate(180deg);
+        color: var(--blue);
+      }
+      .explanation {
+        margin-left: 54px;
+        padding-bottom: 21px;
+      }
+      blockquote {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 15px 18px;
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 1.55;
+        color: var(--ink);
+        border-radius: 12px;
+        background: var(--quote);
+        overflow-wrap: anywhere;
+      }
+      blockquote .icon {
+        color: var(--blue);
+        fill: currentColor;
+        stroke: none;
+        margin-top: 2px;
+      }
+      mark {
+        background: none;
+        color: var(--blue);
+        font-weight: 650;
+      }
+      .explanation p {
+        margin-top: 12px;
+        font-size: 15px;
+        line-height: 1.55;
+        color: var(--text);
+        letter-spacing: -0.009em;
+      }
+      .privacy {
+        font-size: 13px;
+        color: var(--secondary);
+        gap: 7px;
+        margin: 18px 0 0 2px;
+      }
+      dialog {
+        width: min(560px, 94%);
+        max-height: 90dvh;
+        border: 1px solid var(--border);
+        padding: 26px;
+        color: var(--ink);
+        background: var(--paper);
+        border-radius: 22px;
+        box-shadow: 0 24px 120px #101e4640;
+      }
+      dialog::backdrop {
+        background: #0b153057;
+        backdrop-filter: blur(4px);
+      }
+      dialog h3 {
+        font-size: 16px;
+        margin-top: 20px;
+      }
+      dialog p,
+      .notice {
+        font-size: 14px;
+        color: var(--secondary);
+        margin-top: 7px;
+      }
+      dialog .legend-line {
+        margin-top: 14px;
+        font-weight: 600;
+      }
+      .editor {
+        max-width: 760px;
+        padding: 28px;
+        margin: auto;
+      }
+      .editor h1 {
+        font-size: 28px;
+      }
+      .editor label {
+        margin: 22px 0 8px;
+        font-weight: 610;
+      }
+      output {
+        font-size: 13px;
+        font-weight: 450;
+        color: var(--secondary);
+      }
+      textarea {
+        display: block;
+        resize: vertical;
+        border: 1px solid var(--border);
+        padding: 13px 15px;
+        border-radius: 10px;
+        width: 100%;
+        background: var(--bg);
+      }
+      .actions {
+        margin-top: 18px;
+        flex-wrap: wrap;
+      }
+      select {
+        max-width: 100%;
+        border: 1px solid var(--border);
+        background: var(--paper);
+        border-radius: 9px;
+        padding: 9px;
+        font-size: 14px;
+      }
+      .empty {
+        padding: 42px 0;
+        color: var(--secondary);
+      }
+      @media (min-width: 831px) and (max-height: 930px) {
+        header .wrap {
+          height: 64px;
+        }
+        .page-title {
+          margin: 24px 0 18px;
+        }
+        .source {
+          padding-block: 17px;
+          margin-bottom: 18px;
+        }
+        .meter,
+        .findings {
+          padding-top: 20px;
+        }
+        .gauge {
+          margin-block: 4px 20px;
+        }
+        .toggle {
+          min-height: 72px;
+        }
+        .privacy {
+          margin-top: 12px;
+        }
+      }
+      @media (min-width: 831px) and (max-height: 830px) {
+        .page-title {
+          margin: 16px 0;
+        }
+        h1 {
+          font-size: 32px;
+        }
+        .source {
+          padding-block: 13px;
+          margin-bottom: 14px;
+        }
+        .gauge {
+          max-width: 282px;
+          margin-block: 0 16px;
+        }
+        .readout {
+          gap: 8px;
+        }
+        .score {
+          font-size: 56px;
+        }
+        .toggle {
+          min-height: 62px;
+          padding-block: 11px;
+        }
+        .findings .section-title {
+          margin-bottom: 4px;
+        }
+        .meta {
+          padding: 12px 0 15px;
+        }
+        .legend {
+          margin-bottom: 12px;
+        }
+      }
+      @media (max-width: 1050px) {
+        .wrap {
+          width: 94%;
+        }
+        .grid {
+          gap: 16px;
+          grid-template-columns: 32% minmax(0, 1fr);
+        }
+        .meter,
+        .findings {
+          padding: 20px 20px 4px;
+        }
+        h2 {
+          font-size: 19px;
+        }
+        .toggle {
+          gap: 10px;
+          font-size: 16px;
+          min-height: 71px;
+        }
+        .explanation {
+          margin-left: 0;
+        }
+        .readout {
+          gap: 6px;
+        }
+        .score {
+          font-size: 5vw;
+        }
+        .score small {
+          font-size: 18px;
+        }
+        .verdict {
+          font-size: 14px;
+          padding: 4px 11px;
+        }
+        .meta {
+          font-size: 12px;
+        }
+        .source {
+          padding: 18px;
+          gap: 14px;
+        }
+      }
+      @media (max-width: 830px) {
+        .wrap {
+          width: 94%;
+        }
+        .grid {
+          grid-template-columns: 35% minmax(0, 1fr);
+          gap: 12px;
+        }
+        .meter,
+        .findings {
+          padding: 16px 14px 4px;
+        }
+        .section-title {
+          gap: 5px;
+        }
+        .toggle .tile {
+          width: 32px;
+          height: 34px;
+          border-radius: 10px;
+        }
+        .toggle .tile .icon {
+          width: 19px;
+          height: 19px;
+        }
+        .toggle {
+          font-size: 15px;
+          gap: 8px;
+        }
+        .findings .link {
+          font-size: 12px;
+        }
+        .tag {
+          font-size: 11px;
+          padding: 4px 6px;
+        }
+        .meta {
+          font-size: 12px;
+        }
+        .page-title {
+          margin: 24px 0 18px;
+        }
+        .source {
+          margin-bottom: 14px;
+        }
+        .source-copy h2 {
+          font-size: 16px;
+        }
+      }
+      @media (max-width: 720px) {
+        :root {
+          --round: 16px;
+        }
+        .wrap {
+          width: calc(100% - 32px);
+          max-width: 550px;
+        }
+        header .wrap {
+          height: 60px;
+        }
+        .brand {
+          font-size: 20px;
+          gap: 7px;
+        }
+        .brand svg {
+          width: 30px;
+          height: 30px;
+        }
+        .help span,
+        .divider,
+        .source .tile {
+          display: none;
+        }
+        .help {
+          width: 35px;
+        }
+        .help .icon {
+          width: 21px;
+          height: 21px;
+        }
+        .header-tools {
+          gap: 2px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+        .page-title {
+          margin: 20px 0 16px;
+          gap: 6px;
+        }
+        .primary {
+          min-height: 40px;
+          padding: 0 13px;
+          font-size: 14px;
+          gap: 5px;
+        }
+        #new .icon {
+          width: 17px;
+          height: 17px;
+        }
+        .source {
+          align-items: start;
+          gap: 6px;
+          padding: 15px;
+        }
+        .source-copy h2 {
+          font-size: 15px;
+        }
+        .source-tools {
+          flex-direction: column;
+          margin: 0;
+        }
+        .source-tools .square {
+          width: 32px;
+          height: 32px;
+        }
+        .grid {
+          grid-template-columns: 100%;
+          gap: 14px;
+        }
+        .meter,
+        .findings {
+          position: static;
+          padding: 16px 18px 4px;
+        }
+        .gauge {
+          max-width: 274px;
+          margin-bottom: 16px;
+          margin-top: 4px;
+        }
+        .score {
+          font-size: clamp(42px, 14vw, 56px);
+        }
+        .score small {
+          font-size: 21px;
+        }
+        .verdict {
+          font-size: 15px;
+        }
+        .legend {
+          grid-template-columns: 1fr 1fr;
+          column-gap: 20px;
+          row-gap: 6px;
+          margin: 0 0 12px;
+        }
+        .legend-line {
+          font-size: 13px;
+          gap: 6px;
+        }
+        .legend-line i {
+          width: 8px;
+          height: 8px;
+        }
+        .meta {
+          font-size: 13px;
+          padding: 12px 0;
+        }
+        .toggle {
+          min-height: 68px;
+        }
+        .findings .section-title {
+          margin-bottom: 2px;
+        }
+        .tag {
+          margin-left: auto;
+        }
+        .explanation p,
+        blockquote {
+          font-size: 14px;
+        }
+        blockquote {
+          padding: 12px;
+          gap: 9px;
+        }
+        .editor {
+          padding: 16px;
+        }
+        .editor h1 {
+          font-size: 23px;
+        }
+      }
+      @media (max-width: 390px) {
+        h1 {
+          font-size: 21px;
+        }
+        h2 {
+          font-size: 17px;
+        }
+        #new {
+          padding: 0 10px;
+          font-size: 13px;
+        }
+        .findings .section-title .row {
+          gap: 6px;
+        }
+        .legend {
+          column-gap: 12px;
+        }
+        .legend-line {
+          font-size: 12px;
+        }
+        .meta {
+          font-size: 12px;
+        }
+        .toggle {
+          display: grid;
+          grid-template-columns: auto 1fr auto;
+          text-align: left;
+          gap: 4px 10px;
+        }
+        .toggle .tile,
+        .toggle .chevron {
+          grid-row: 1/3;
+        }
+        .toggle .chevron {
+          grid-column: 3;
+        }
+        .tag {
+          width: fit-content;
+          margin: 0;
+          padding: 0;
+          background: none;
+        }
+        .findings,
+        .meter {
+          padding-inline: 13px;
+        }
+        .count {
+          min-width: 21px;
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 350px) {
+        #new span {
+          display: none;
+        }
+        .legend {
+          grid-template-columns: 1fr;
+        }
+        .findings .link {
+          max-width: 78px;
+          text-align: right;
+        }
+        .verdict {
+          font-size: 13px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="0"
+      height="0"
+      style="position: absolute"
+      aria-hidden="true"
+    >
+      <defs>
+        <symbol id="book" viewBox="0 0 24 24">
+          <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15" />
+        </symbol>
+        <symbol id="moon" viewBox="0 0 24 24">
+          <path d="M20.9 13A9 9 0 0 1 11 3.1a9 9 0 1 0 9.9 9.9Z" />
+        </symbol>
+        <symbol id="sun" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+        </symbol>
+        <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+        <symbol id="doc" viewBox="0 0 24 24">
+          <rect x="4" y="2.5" width="16" height="19" rx="2.5" />
+          <path d="M8 8h8m-8 4h8m-8 4h5" />
+        </symbol>
+        <symbol id="edit" viewBox="0 0 24 24">
+          <path d="m4 15 12-12a2.1 2.1 0 0 1 3 0l2 2a2.1 2.1 0 0 1 0 3L9 20l-6 1zM14 5l5 5" />
+        </symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5" /></symbol>
+        <symbol id="info" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.5" />
+          <path d="M12 11v5m0-9v.3" />
+        </symbol>
+        <symbol id="click" viewBox="0 0 24 24">
+          <path d="m9 9 5 13 2.3-5.6L22 14zM8 2v2m-5 0 1.6 1.6M2 9h2m-1 5 1.6-1.6M14 3l-1.6 1.6" />
+        </symbol>
+        <symbol id="fear" viewBox="0 0 24 24">
+          <path
+            d="M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3ZM12 10v4m0 3v.1"
+          />
+        </symbol>
+        <symbol id="eye" viewBox="0 0 24 24">
+          <path
+            d="M3 3l18 18M9 5.5Q16 3 22 12q-1.1 2-3.1 3.8M6 6.8Q3.5 8.8 2 12q6 10 15 5M10 10a3 3 0 0 0 4 4"
+          />
+        </symbol>
+        <symbol id="label" viewBox="0 0 24 24">
+          <path d="M3 5a2 2 0 0 1 2-2h7l9 9a2 2 0 0 1 0 2.8L15 21a2 2 0 0 1-2.8 0L3 12Z" />
+          <circle cx="8" cy="8" r="1.2" />
+        </symbol>
+        <symbol id="quotes" viewBox="0 0 24 24">
+          <path
+            d="M2 19v-7C2 7 5 4 11 4v3c-3 0-5 2-5 4h5v8zm12 0v-7c0-5 3-8 9-8v3c-3 0-5 2-5 4h5v8z"
+          />
+        </symbol>
+        <symbol id="lock" viewBox="0 0 24 24">
+          <rect x="5" y="10" width="14" height="11" rx="2" />
+          <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2" />
+        </symbol>
+        <symbol id="model" viewBox="0 0 24 24">
+          <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10" />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="wrap row between">
+        <div class="brand row">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#275be9" />
+            <g stroke="white" stroke-width="3.7" stroke-linecap="round">
+              <path d="M8 17v9m6.6-16v12m6.7-8v12M28 10v9" />
+            </g>
+          </svg>
+          NewsTone
+        </div>
+        <div class="row header-tools">
+          <button class="help" id="guide" aria-label="Как это работает">
+            <svg class="icon"><use href="#book" /></svg><span>Как это работает</span>
+          </button>
+          <div class="divider"></div>
+          <button id="theme" class="square" aria-label="Тёмная тема" aria-pressed="false">
+            <svg class="icon"><use href="#moon" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="result">
+        <div class="page-title row between">
+          <h1>Разбор новости</h1>
+          <button id="new" class="primary" aria-label="Новый разбор">
+            <svg class="icon"><use href="#plus" /></svg><span>Новый разбор</span>
+          </button>
+        </div>
+        <div id="report"></div>
+        <div class="privacy row small">
+          <svg class="icon"><use href="#lock" /></svg>Текст новости не сохраняется
+        </div>
+      </div>
+      <form class="editor panel" id="editor" hidden style="margin-top: 32px">
+        <div class="row between">
+          <h1 id="formTitle"></h1>
+          <button type="button" class="square" id="cancel" aria-label="Вернуться к разбору">
+            <svg class="icon"><use href="#close" /></svg>
+          </button>
+        </div>
+        <p class="notice">
+          Можно заполнить одно из полей. В прототипе разбор доступен для готовых примеров.
+        </p>
+        <label for="headline" class="row between"
+          >Заголовок <output id="titleCount"></output
+        ></label>
+        <textarea
+          id="headline"
+          rows="2"
+          maxlength="400"
+          placeholder="Вставьте заголовок"
+        ></textarea>
+        <label for="bodyText" class="row between"
+          >Текст новости <output id="textCount"></output
+        ></label>
+        <textarea
+          id="bodyText"
+          rows="7"
+          maxlength="6000"
+          placeholder="Вставьте текст новости"
+        ></textarea>
+        <p role="status" class="notice" id="hint"></p>
+        <div class="actions row between">
+          <select id="example" aria-label="Выбрать пример">
+            <option value="">Выбрать пример</option>
+            <option value="0">Сенсация на кухне</option>
+            <option value="1">Закрытие сквера</option>
+            <option value="2">Решение комиссии</option>
+            <option value="3">Открытие библиотеки</option>
+          </select>
+          <div class="row">
+            <button type="button" id="clear" class="link">Очистить</button
+            ><button type="submit" class="primary" id="analyze">Разобрать</button>
+          </div>
+        </div>
+      </form>
+    </main>
+    <dialog aria-labelledby="helpTitle">
+      <div class="row between">
+        <h2 id="helpTitle">Как это работает</h2>
+        <button class="square" aria-label="Закрыть" id="dismiss">
+          <svg class="icon"><use href="#close" /></svg>
+        </button>
+      </div>
+      <p>
+        NewsTone оценивает, как автор подаёт новость. Достоверность фактов нужно проверять отдельно.
+      </p>
+      <h3>Уровень желтизны</h3>
+      <p>
+        Чем сильнее приёмы влияют на вывод читателя, тем выше оценка. Маркер показывает балл Jev от
+        0 до 3. Проценты отражают вероятность каждого уровня по оценке модели.
+      </p>
+      <div id="levels"></div>
+      <h3>Приёмы подачи</h3>
+      <p>
+        У каждого приёма есть дословная цитата и пояснение. Одна фраза может содержать несколько
+        приёмов.
+      </p>
+      <p>Это автономный прототип. Примеры подготовлены заранее, текст никуда не отправляется.</p>
+    </dialog>
+    <script>
+      const $ = (selector) => document.querySelector(selector);
+      const icon = (id, css = "") =>
+        `<svg class="icon ${css}" aria-hidden="true"><use href="#${id}"/></svg>`;
+      const levels = ["Не выявлена", "Низкая", "Умеренная", "Высокая"];
+      const criteria = [
+        "Заметных приёмов нет.",
+        "Один умеренный приём.",
+        "Один выраженный приём или несколько умеренных.",
+        "Приёмы определяют главный вывод материала.",
+      ];
+      const techniques = {
+        click: "Кликбейт",
+        fear: "Нагнетание страха",
+        eye: "Намёк на заговор без обоснования",
+        label: "Навешивание ярлыков",
+      };
+      const title =
+        "ВРАЧИ В ШОКЕ! Этот продукт с вашей кухни тайно разрушает мозг — вы едите его каждый день!";
+      const examples = [
+        {
+          title,
+          text: "СРОЧНО! Учёные обнаружили страшную правду, которую продажные чиновники скрывают от народа. Этот обычный продукт, который стоит на каждой кухне, медленно убивает ваши клетки мозга и превращает вас в покорных рабов системы. Врачи в панике молчат, но мы узнали всё первыми!",
+          score: 3,
+          level: 3,
+          percents: [0, 0, 0, 100],
+          findings: [
+            [
+              "click",
+              "title",
+              title,
+              "ВРАЧИ В ШОКЕ!",
+              "Автор обещает сенсацию, но не называет продукт. Чтобы узнать, что именно якобы угрожает здоровью, читателю приходится открыть новость.",
+            ],
+            [
+              "fear",
+              "text",
+              "медленно убивает ваши клетки мозга и превращает вас в покорных рабов системы",
+              "медленно убивает",
+              "Автор описывает катастрофические последствия, но не приводит данных о том, насколько вероятен такой исход.",
+            ],
+            [
+              "eye",
+              "text",
+              "продажные чиновники скрывают от народа",
+              "скрывают от народа",
+              "Автор утверждает, что чиновники намеренно скрывают информацию, хотя в тексте нет ни источников, ни доказательств сговора.",
+            ],
+            [
+              "label",
+              "text",
+              "продажные чиновники",
+              "продажные",
+              "Слово «продажные» заранее настраивает читателя против чиновников. Автор не уточняет, кто и в чьих интересах действовал.",
+            ],
+          ],
+        },
+        {
+          title: "Почему закрыли сквер у вокзала",
+          text: "Сквер закрыли в понедельник. В администрации сообщили, что там меняют освещение. Чиновники скрывают настоящую причину закрытия от горожан.",
+          score: 1.9,
+          level: 2,
+          percents: [1, 15, 77, 7],
+          findings: [
+            [
+              "eye",
+              "text",
+              "Чиновники скрывают настоящую причину закрытия от горожан.",
+              "скрывают настоящую причину",
+              "Автор приписывает чиновникам намерение обмануть жителей. В тексте нет свидетельств, что работы служат прикрытием.",
+            ],
+          ],
+        },
+        {
+          title: "Комиссия перенесла голосование на пятницу",
+          text: "На заседании не было кворума. Бездельники из комиссии вернутся к обсуждению проекта в пятницу.",
+          score: 0.9,
+          level: 1,
+          percents: [17, 76, 7, 0],
+          findings: [
+            [
+              "label",
+              "text",
+              "Бездельники из комиссии",
+              "Бездельники",
+              "Автор даёт оценку участникам комиссии, хотя о причинах их отсутствия ничего не сообщает.",
+            ],
+          ],
+        },
+        {
+          title: "Городская библиотека откроется после ремонта в субботу",
+          text: "В библиотеке обновили читальный зал и установили новые стеллажи. В субботу с 10 до 16 часов читателям будут выдавать книги.",
+          score: 0,
+          level: 0,
+          percents: [100, 0, 0, 0],
+          findings: [],
+        },
+      ];
+      let sample = examples[0],
+        expanded = false;
+      let openItems = new Set([0]);
+      const sourceName = (field) => (field === "title" ? "Заголовок" : "Текст");
+      const dot = (i) => `<i style="--dot:var(--level${i})"></i>`;
+      $("#levels").innerHTML = criteria
+        .map(
+          (description, i) =>
+            `<div class="legend-line">${dot(i)}${levels[i]}</div><p>${description}</p>`,
+        )
+        .join("");
+
+      function gauge() {
+        const point = (angle, r) => {
+          const a = (angle * Math.PI) / 180;
+          return [160 + r * Math.sin(a), 157 - r * Math.cos(a)].map((x) => x.toFixed(2)).join(" ");
+        };
+        const angle = (score) => -132 + 88 * score;
+        const arc = (a, b) => `M${point(a, 116)} A116 116 0 0 1 ${point(b, 116)}`;
+        const colors = ["#27ba8a", "#f5c536", "#ff9138", "#fc4b53"];
+        const [x, y] = point(angle(sample.score), 116).split(" ");
+        const axes = Array.from({ length: 61 }, (_, i) => {
+          const a = angle(i / 20);
+          return `<path d="M${point(a, 99)}L${point(a, i % 5 ? 95 : 90)}" stroke-width="${i % 5 ? 1.15 : 1.8}"/>`;
+        }).join("");
+        const valueColor = ["#148562", "#997000", "#bf5d0c", "var(--red)"][sample.level];
+        return `<section class="panel meter">
+          <div class="section-title row"><h2>Уровень желтизны</h2><button class="info small" data-help aria-label="Как читать шкалу">${icon("info")}</button></div>
+          <div class="gauge">
+            <svg class="dial" viewBox="0 0 320 262" aria-hidden="true">
+              <g fill="none" stroke-width="17" stroke-linecap="round">
+                ${colors.map((color, i) => `<path d="${arc(-132 + i * 66 + (i ? 5.4 : 0), -66 + i * 66 - (i < 3 ? 5.4 : 0))}" stroke="${color}"/>`).join("")}
+              </g>
+              <g class="ticks">${axes}</g>
+              ${levels
+                .map((_, i) => {
+                  const [tx, ty] = point(angle(i), 143).split(" ");
+                  return `<text x="${tx}" y="${ty}">${i}</text>`;
+                })
+                .join("")}
+              <g transform="translate(${x} ${y})">
+                <circle r="13" fill="#11213c" stroke="white" stroke-width="3.5"/>
+                <circle r="4.3" fill="white"/>
+              </g>
+            </svg>
+            <div class="readout"><div class="score">${sample.score.toFixed(1)} <small>/ 3</small></div>
+              <span class="verdict" ${sample.level < 3 ? `style="color:${document.documentElement.classList.contains("dark") ? colors[sample.level] : valueColor};background:${colors[sample.level]}22"` : ""}>${levels[sample.level]}</span>
+            </div>
+          </div>
+          <div class="legend" aria-label="Вероятности уровней">${levels
+            .map(
+              (name, i) => `
+            <div class="legend-line ${i === sample.level ? "active" : ""}">${dot(i)}${name}<b>${sample.percents[i]}%</b></div>`,
+            )
+            .join("")}
+          </div>
+          <div class="meta row between small">
+            <span class="row">Уверенность Jev <strong>${sample.percents[sample.level]}%</strong></span>
+            <span class="row">${icon("model")} jev-1.14</span>
+          </div>
+        </section>`;
+      }
+      // В разметку попадают только подготовленные примеры. Поля формы остаются локальными.
+      const editButton = `<button class="square small" data-edit aria-label="Редактировать новость" title="Редактировать новость">${icon("edit")}</button>`;
+      const empty = '<p class="empty">В этом примере манипулятивных приёмов не выявлено.</p>';
+      const heading = () =>
+        `<div class="row"><h2>Приёмы подачи</h2><span class="count">${sample.findings.length}</span></div>`;
+      function details([, , quote, emphasis, reason]) {
+        return `<blockquote>${icon("quotes")}<span>${quote.replace(emphasis, `<mark>${emphasis}</mark>`)}</span></blockquote><p>${reason}</p>`;
+      }
+      function overview() {
+        const list = sample.findings;
+        return `<section class="source panel ${expanded ? "expanded" : ""}">
+          <div class="tile">${icon("doc")}</div>
+          <div class="source-copy"><h2>${sample.title}</h2><p id="sourceText">${sample.text}</p></div>
+          <div class="row source-tools">${editButton}
+            <button class="square" id="expandText" aria-expanded="${expanded}" aria-controls="sourceText" aria-label="Показать текст новости" title="Текст новости">${icon("down", "chevron")}</button>
+          </div>
+        </section>
+        <div class="grid">${gauge()}
+          <section class="findings panel">
+            <div class="section-title row between">${heading()}
+              ${list.length > 1 ? `<button class="link" id="expandAll">${openItems.size === list.length ? "Свернуть все" : "Развернуть все"}</button>` : ""}
+            </div>
+            ${
+              list
+                .map((finding, i) => {
+                  const [type, field] = finding;
+                  return `<article class="finding">
+                <h3><button class="toggle" id="item${i}" data-item="${i}" aria-expanded="${openItems.has(i)}" aria-controls="body${i}">
+                  <span class="tile">${icon(type)}</span><span>${techniques[type]}</span><span class="tag">${sourceName(field)}</span>${icon("down", "chevron")}
+                </button></h3>
+                <div id="body${i}" class="explanation" ${openItems.has(i) ? "" : "hidden"}>${details(finding)}</div>
+              </article>`;
+                })
+                .join("") || empty
+            }
+          </section>
+        </div>`;
+      }
+      function render() {
+        $("#report").innerHTML = overview();
+      }
+      $("#guide").onclick = () => $("dialog").showModal();
+      $("#dismiss").onclick = () => $("dialog").close();
+      $("#theme").onclick = () => {
+        const dark = document.documentElement.classList.toggle("dark");
+        $("#theme").setAttribute("aria-pressed", String(dark));
+        $("#theme").innerHTML = icon(dark ? "sun" : "moon");
+        render();
+      };
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !$("dialog").open && !$("#editor").hidden) closeEditor();
+      });
+      $("#report").onclick = (event) => {
+        const target = event.target.closest("button");
+        if (!target) return;
+        const { item } = target.dataset;
+        if (target.hasAttribute("data-help")) return $("dialog").showModal();
+        if (target.hasAttribute("data-edit")) return edit(true);
+        if (target.id === "expandText") {
+          expanded = !expanded;
+          $(".source").classList.toggle("expanded", expanded);
+          target.setAttribute("aria-expanded", String(expanded));
+          target.setAttribute(
+            "aria-label",
+            expanded ? "Свернуть текст новости" : "Показать текст новости",
+          );
+          return;
+        }
+        if (item !== undefined || target.id === "expandAll") {
+          if (item !== undefined) {
+            const selected = Number(item);
+            if (openItems.has(selected)) openItems.delete(selected);
+            else openItems.add(selected);
+          } else {
+            openItems =
+              openItems.size === sample.findings.length
+                ? new Set()
+                : new Set(sample.findings.keys());
+          }
+          sample.findings.forEach((_, i) => {
+            $("#item" + i).setAttribute("aria-expanded", String(openItems.has(i)));
+            $("#body" + i).hidden = !openItems.has(i);
+          });
+          if ($("#expandAll"))
+            $("#expandAll").textContent =
+              openItems.size === sample.findings.length ? "Свернуть все" : "Развернуть все";
+        }
+      };
+      const headline = $("#headline"),
+        bodyText = $("#bodyText");
+      function update() {
+        $("#titleCount").textContent = headline.value.length + " / 400";
+        $("#textCount").textContent = bodyText.value.length + " / 6000";
+        const index = examples.findIndex(
+          (s) => s.title === headline.value.trim() && s.text === bodyText.value.trim(),
+        );
+        $("#example").value = index < 0 ? "" : String(index);
+        $("#analyze").disabled = index < 0;
+        $("#hint").textContent =
+          index < 0 && (headline.value || bodyText.value)
+            ? "Для собственного текста нужен сервер анализа. Выберите пример, чтобы посмотреть результат."
+            : "";
+      }
+      function fill(data) {
+        headline.value = data?.title || "";
+        bodyText.value = data?.text || "";
+        update();
+      }
+      function edit(existing) {
+        $("#result").hidden = true;
+        $("#editor").hidden = false;
+        $("#formTitle").textContent = existing ? "Редактировать новость" : "Новый разбор";
+        fill(existing ? sample : null);
+        window.scrollTo(0, 0);
+        headline.focus({ preventScroll: true });
+      }
+      function closeEditor() {
+        $("#editor").hidden = true;
+        $("#result").hidden = false;
+        fill(null);
+        window.scrollTo(0, 0);
+        $("#new").focus({ preventScroll: true });
+      }
+      $("#new").onclick = () => edit(false);
+      $("#cancel").onclick = closeEditor;
+      $("#clear").onclick = () => {
+        fill(null);
+        headline.focus();
+      };
+      $("#example").onchange = (event) => fill(examples[event.target.value]);
+      headline.oninput = bodyText.oninput = update;
+      $("#editor").onsubmit = (event) => {
+        event.preventDefault();
+        update();
+        if ($("#analyze").disabled) return;
+        sample = examples[$("#example").value];
+        expanded = false;
+        openItems = new Set(sample.findings.length ? [0] : []);
+        render();
+        closeEditor();
+      };
+      render();
+    </script>
+  </body>
+</html>
