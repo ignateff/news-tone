@@ -64,10 +64,10 @@ function noLevelExplanation(reason: NoLevelReason | null): string {
   }
 }
 
-/** `X.X / 3` — one decimal, clamped to the rubric scale. */
+/** Score rescaled onto 100 points (`score / 3 * 100`), rounded to whole points. */
 function formatScore(score: number): string {
   const bounded = Math.min(3, Math.max(0, score));
-  return `${bounded.toFixed(1)} / 3`;
+  return `${Math.round((bounded / 3) * 100)}`;
 }
 
 /**

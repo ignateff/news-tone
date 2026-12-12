@@ -631,7 +631,7 @@ test.describe("визуализация уровня (KB-014)", () => {
 
       // Level, score and confidence are readable text, not colour alone.
       await expect(page.getByText("Уровень желтизны: Умеренная")).toBeVisible();
-      await expect(page.locator(".level-score")).toHaveText("2.1 / 3");
+      await expect(page.locator(".level-score")).toHaveText("70");
       await expect(page.locator(".level-confidence")).toHaveText("уверенность Jev 90%");
       await expect(page.locator(".classifier-model")).toHaveText("Модель: jev-1.14");
       await expect(page.locator(".fallback-badge")).toHaveCount(0);
@@ -724,7 +724,7 @@ test.describe("визуализация уровня (KB-014)", () => {
     await page.getByRole("button", { name: "Разобрать" }).click();
 
     await expect(page.getByText("Уровень желтизны: Не выявлена")).toBeVisible();
-    await expect(page.locator(".level-score")).toHaveText("0.1 / 3");
+    await expect(page.locator(".level-score")).toHaveText("3");
     await expect(page.locator(".no-findings")).toHaveText("Приёмы не выявлены");
     await expect(page.locator(".chip")).toHaveCount(0);
     const { segments, colours } = await expectScaleSegments(page, [90, 5, 3, 2]);
