@@ -1,0 +1,145 @@
+/*
+ * Source card of the analysed material.
+ *
+ * Only what Mantine props cannot express lives here: the prototype's flex row
+ * and its responsive steps, the document tile, the one-line preview that
+ * expands into the full text, and the icon colours of the two card buttons
+ * (the prototype paints them through `svg`, which Mantine's `--ai-color` does
+ * not reach). Every colour, border, radius and shadow comes from the theme;
+ * the geometry is the approved prototype (`news-tone.prototype.html`,
+ * `.source`, `.tile`, `.source-copy`, `.source-tools`, `.chevron`).
+ */
+
+.source {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 22px 26px;
+  margin-bottom: 22px;
+  min-width: 0;
+}
+
+/* Expanded: the tile stays at the top while the text grows downwards. */
+.source[data-expanded="true"] {
+  align-items: flex-start;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 52px;
+  border-radius: 13px;
+  background: var(--mantine-primary-color-light);
+  color: var(--mantine-color-anchor);
+}
+
+.copy {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  /*
+   * The prototype inherits `--ink` from `body`, but the page palette is still a
+   * static light one (`globals.css`), so an inherited colour would keep the dark
+   * ink on the card's dark surface. `--news-tone-text` is the scheme-aware bridge
+   * the header already uses (`#36445c` light, `#d9e0ef` dark).
+   */
+  color: var(--news-tone-text);
+  font-size: 17px;
+  font-weight: 620;
+  line-height: 1.4;
+  letter-spacing: -0.018em;
+}
+
+.body {
+  margin: 5px 0 0;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  white-space: pre-wrap;
+}
+
+/*
+ * Collapsed the preview is cut by CSS alone — one line with an ellipsis while
+ * the whole text stays in the DOM, so expanding never loses or rewrites it.
+ */
+.source[data-expanded="false"] .body {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source[data-expanded="true"] .body {
+  line-height: 1.65;
+  color: var(--news-tone-text);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  flex: none;
+}
+
+.tool svg {
+  color: var(--mantine-color-dimmed);
+  transition: color 0.15s ease;
+}
+
+.tool:hover svg {
+  color: var(--mantine-color-anchor);
+}
+
+.chevron {
+  transition: transform 0.18s ease;
+}
+
+[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+  color: var(--mantine-color-anchor);
+}
+
+/* Prototype: 830px — a tighter gap under the card, a smaller headline. */
+@media (max-width: 51.875em) {
+  .source {
+    margin-bottom: 14px;
+  }
+
+  .title {
+    font-size: 16px;
+  }
+}
+
+/* Prototype: 720px — the tile goes, the tools stack, the buttons shrink. */
+@media (max-width: 45em) {
+  .source {
+    align-items: start;
+    gap: 6px;
+    padding: 15px;
+  }
+
+  .tile {
+    display: none;
+  }
+
+  .title {
+    font-size: 15px;
+  }
+
+  .tools {
+    flex-direction: column;
+    margin-left: 0;
+  }
+
+  .tool {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+}

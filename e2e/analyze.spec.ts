@@ -196,6 +196,9 @@ test.describe("форма разбора", () => {
       expect(analyzePosts).toBe(1);
 
       // 2) Primary `none`: the fallback badge and old level must disappear.
+      // KB-018: a successful analysis folds the form into the card, so every
+      // further attempt starts at the pencil.
+      await page.getByRole("button", { name: "Редактировать новость" }).click();
       await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Нейтрально (e2e)`);
       await page
         .getByLabel("Текст новости", { exact: true })
@@ -207,6 +210,7 @@ test.describe("форма разбора", () => {
       expect(analyzePosts).toBe(2);
 
       // 3) Mismatch: no level card, no badge shell/aria-label, findings kept.
+      await page.getByRole("button", { name: "Редактировать новость" }).click();
       await page.getByLabel("Заголовок", { exact: true }).fill(`${TITLE} Расхождение (e2e)`);
       await page.getByLabel("Текст новости", { exact: true }).fill(BODY);
       await submit.click();
@@ -490,14 +494,17 @@ test.describe("форма разбора", () => {
     await expect(page.getByRole("button", { name: "Разбираем…" })).toBeDisabled();
     expect((await pendingResponse).status()).toBe(200);
     await expect(page.locator("blockquote", { hasText: TITLE })).toBeVisible();
-    await expect(submit).toBeEnabled();
-
+    // KB-018: the card replaced the form, so the second attempt starts at the pencil.
+    await expect(submit).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Исходная новость" })).toBeVisible();
+    await page.getByRole("button", { name: "Редактировать новость" }).click();
     await title.clear();
     await submit.click();
     await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
     await expect(page.locator("blockquote", { hasText: TITLE })).toHaveCount(0);
     await expect(page.locator("blockquote", { hasText: "срочно бегите покупать" })).toBeVisible();
-    await expect(submit).toBeEnabled();
+    // The second analysis folded the form away again.
+    await expect(submit).toHaveCount(0);
   });
 
   test("клиентская ошибка лимита не мешает следующей валидной отправке", async ({ page }) => {
@@ -714,6 +721,11 @@ test.describe("сообщения о квоте", () => {
     await expect(page.locator("[data-tone]")).toHaveCount(0);
     await expect(page.locator(".result")).toBeVisible();
     await expect(page.getByText(/поиск находок недоступен/)).toBeVisible();
+    // KB-018: the success folds the form into the card of the analysed material;
+    // the entered text is still there, one pencil click away.
+    await expect(page.getByRole("region", { name: "Исходная новость" })).toContainText(QUOTA_TITLE);
+    await expect(page.getByRole("button", { name: "Разобрать" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Редактировать новость" }).click();
     await expect(page.getByLabel("Заголовок", { exact: true })).toHaveValue(QUOTA_TITLE);
     await expect(page.getByRole("button", { name: "Разобрать" })).toBeEnabled();
     expect(mocked.calls()).toBe(2);
@@ -1044,6 +1056,11 @@ test.describe("быстрая очистка формы", () => {
     await bodyField(page).fill(BODY);
     await page.getByRole("button", { name: "Разобрать" }).click();
     await expect(page.locator(".result")).toBeVisible();
+    // KB-018: the field clears live in the editor the pencil opens, and the
+    // result of the analysed material stays under it as «Предыдущий разбор».
+    await page.getByRole("button", { name: "Редактировать новость" }).click();
+    const previous = page.getByRole("heading", { name: "Предыдущий разбор" });
+    await expect(previous).toBeVisible();
 
     await clearTitleButton(page).click();
 
@@ -1127,6 +1144,10 @@ test.describe("быстрая очистка формы", () => {
       await bodyField(page).fill(BODY);
       await page.getByRole("button", { name: "Разобрать" }).click();
       await expect(page.locator(".result")).toBeVisible();
+      // KB-018: the form lives in the editor, its result underneath as «Предыдущий
+      // разбор» — that is where the form-wide clear is offered after an analysis.
+      await page.getByRole("button", { name: "Редактировать новость" }).click();
+      await expect(page.getByRole("heading", { name: "Предыдущий разбор" })).toBeVisible();
       await expect(opener).toBeVisible();
 
       // 1) Escape cancels and returns the focus to the button that opened it.
@@ -1135,9 +1156,9 @@ test.describe("быстрая очистка формы", () => {
       for (const listed of [
         "Заголовок",
         "Текст новости",
-        "результат разбора",
         "ошибки",
         "уведомления",
+        "Предыдущий разбор останется",
       ]) {
         await expect(dialog).toContainText(listed);
       }
@@ -1204,14 +1225,16 @@ test.describe("быстрая очистка формы", () => {
       await expect(bodyField(page)).toHaveValue(BODY);
       await expect(opener).toBeFocused();
 
-      // 4) Confirming drops the fields, the result and the button itself.
+      // 4) Confirming drops the fields and the button itself — but not the
+      // analysis of the material being edited: it is «Предыдущий разбор».
       await opener.click();
       await expect(dialog).toBeVisible();
       await confirm.click();
       await expect(dialog).toBeHidden();
       await expect(titleField(page)).toHaveValue("");
       await expect(bodyField(page)).toHaveValue("");
-      await expect(page.locator(".result")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Предыдущий разбор" })).toBeVisible();
+      await expect(page.locator(".result")).toBeVisible();
       await expect(clearTitleButton(page)).toHaveCount(0);
       await expect(clearBodyButton(page)).toHaveCount(0);
       // The opener unmounts with the content it cleared.

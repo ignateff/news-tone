@@ -1,10 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ActionIcon, Alert, Button, Divider, Group, Modal, Text, Textarea } from "@mantine/core";
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Divider,
+  Group,
+  Modal,
+  Text,
+  Textarea,
+  Title,
+} from "@mantine/core";
 import { IconAlertTriangle, IconInfoCircle, IconTrash, IconX } from "@tabler/icons-react";
 import { apiAnalyze } from "../../../../../generated/sdk/client";
 import { AnalysisResult, type AnalyzeResult } from "./AnalysisResult";
+import { SourceCard } from "./SourceCard";
 import {
   admissionUnavailableNotice,
   isQuotaCode,
@@ -17,6 +28,16 @@ interface FieldIssues {
   title?: string;
   body?: string;
   request?: string;
+}
+
+/**
+ * The material an analysis was requested for. It is taken from the payload that
+ * actually left the browser on `200`, so the card can never show text the server
+ * has not assessed.
+ */
+interface SourceSnapshot {
+  title: string;
+  body: string;
 }
 
 type FieldName = "title" | "body";
@@ -182,9 +203,19 @@ export function AnalyzeForm() {
   // Prototype `submitted`: the required notice appears after a submit attempt
   // and hides again as soon as one field carries content.
   const [requiredShown, setRequiredShown] = useState(false);
+  /*
+   * Prototype `overview()`/`edit()`/`closeEditor()`: a successful analysis folds
+   * the form into the source card, the pencil unfolds it again with the very
+   * material that was assessed, and «Отмена» folds it back. `snapshot` is the
+   * card's content — the fields themselves are free to change in the editor
+   * without touching the card until the next successful analysis.
+   */
+  const [snapshot, setSnapshot] = useState<SourceSnapshot | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const editButtonRef = useRef<HTMLButtonElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   /*
@@ -196,6 +227,12 @@ export function AnalyzeForm() {
     null,
   );
   const focusTokenRef = useRef(0);
+  /*
+   * Folding the form away destroys the element that held the focus, so the focus
+   * is handed to the pencil — the affordance that leads back into the editor.
+   * The token is what makes two folds in a row focus it again.
+   */
+  const [focusCardRequest, setFocusCardRequest] = useState(0);
   /*
    * The confirmation is a Mantine `Modal`: its focus trap, its Escape and
    * backdrop handling and its focus return to the element that was focused when
@@ -217,9 +254,19 @@ export function AnalyzeForm() {
     (focusRequest.field === "title" ? titleRef.current : bodyRef.current)?.focus();
   }, [focusRequest, pending]);
 
+  /* The focus lands on the pencil once the card replaces the form. */
+  useEffect(() => {
+    if (focusCardRequest === 0) return;
+    editButtonRef.current?.focus();
+  }, [focusCardRequest]);
+
   function requestFocus(field: FieldName) {
     focusTokenRef.current += 1;
     setFocusRequest({ field, token: focusTokenRef.current });
+  }
+
+  function requestCardFocus() {
+    setFocusCardRequest((current) => current + 1);
   }
 
   // The limits are counted, not truncated: pasted material stays byte-for-byte
@@ -271,12 +318,13 @@ export function AnalyzeForm() {
   }
 
   // Whole-form clearing is offered only while there is something to drop and no
-  // analysis is running: a pending request owns the form until it settles.
+  // analysis is running: a pending request owns the form until it settles. While
+  // editing, «Предыдущий разбор» is not the form's to drop — «Отмена» is.
   const canClearForm =
     !pending &&
     (title !== "" ||
       body !== "" ||
-      result !== null ||
+      (!editing && result !== null) ||
       notice !== null ||
       requiredShown ||
       hasIssues(issues));
@@ -295,7 +343,12 @@ export function AnalyzeForm() {
   function confirmClearDialog() {
     setTitle("");
     setBody("");
-    setResult(null);
+    // KB-015 drops the whole state including the analysis; in the editor the
+    // analysis belongs to the previous material and stays as «Предыдущий разбор».
+    if (!editing) {
+      setResult(null);
+      setSnapshot(null);
+    }
     setIssues({});
     setNotice(null);
     setRequiredShown(false);
@@ -303,11 +356,66 @@ export function AnalyzeForm() {
     requestFocus("title");
   }
 
+  /** Pencil: the editor opens on the assessed material, the result stays below. */
+  function startEditing() {
+    if (!snapshot) return;
+    setTitle(snapshot.title);
+    setBody(snapshot.body);
+    setIssues({});
+    setNotice(null);
+    setRequiredShown(false);
+    setEditing(true);
+    requestFocus("title");
+  }
+
+  /**
+   * «Отмена»/Escape: the card and its result come back untouched, and nothing is
+   * sent anywhere — the request would only ever re-assess the material that is
+   * already on the screen.
+   */
+  function cancelEditing() {
+    if (!snapshot) return;
+    setTitle(snapshot.title);
+    setBody(snapshot.body);
+    setIssues({});
+    setNotice(null);
+    setRequiredShown(false);
+    setEditing(false);
+    requestCardFocus();
+  }
+
+  // Prototype ~1682: Escape leaves the editor, except while a request owns the
+  // form or while the clear dialog owns Escape. The listener lives on the
+  // document because the focus may sit anywhere inside the editor.
+  useEffect(() => {
+    if (!editing || pending || clearDialogOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      /*
+       * Mantine closes the clear dialog from its own Escape listener, and state
+       * updates land after the event, so the dialog is still in the DOM while
+       * this handler runs. The DOM — not the state of this render — is what says
+       * whether Escape belongs to the dialog.
+       */
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      cancelEditing();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // `cancelEditing` is re-created with the current snapshot on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, pending, clearDialogOpen, snapshot]);
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (pending) return;
 
-    setResult(null);
+    /*
+     * The previous analysis is kept while a new one runs and while it may fail:
+     * in the editor it is the reference the user compares against. Only a `200`
+     * replaces it — together with the card's material.
+     */
+    if (!editing) setResult(null);
     setNotice(null);
     setIssues({});
 
@@ -338,6 +446,9 @@ export function AnalyzeForm() {
       if (!mountedRef.current) return;
       if (response.status === 200) {
         setResult(response.data);
+        setSnapshot({ title, body });
+        setEditing(false);
+        requestCardFocus();
       } else if (response.status === 400 && response.data?.code === "invalid_input") {
         const next: FieldIssues = {};
         for (const issue of response.data.issues) {
@@ -386,150 +497,181 @@ export function AnalyzeForm() {
   const showTitleClear = !pending && title !== "";
   const showBodyClear = !pending && body !== "";
 
+  /*
+   * Two shapes of the screen, as in the prototype: once an analysis succeeded the
+   * form is replaced by the card of the assessed material; the pencil brings the
+   * form back with «Предыдущий разбор» under it. The form is unmounted rather
+   * than hidden, so no orphaned submit button, clear dialog or focus request
+   * survives next to the card.
+   */
+  const cardSnapshot = result !== null && snapshot !== null ? snapshot : null;
+  const collapsed = cardSnapshot !== null && !editing;
+
   return (
     <>
-      <form onSubmit={onSubmit} noValidate>
-        {missing ? (
-          <Alert
-            id="required"
-            color="red"
-            variant="light"
-            radius="sm"
-            py="sm"
-            px={14}
-            mb="md"
-            fz="sm"
-            fw={550}
-            c="red"
-            icon={<IconInfoCircle size={18} stroke={1.8} aria-hidden="true" />}
-          >
-            {REQUIRED_MESSAGE}
-          </Alert>
-        ) : null}
-
-        <Textarea
-          id="title"
-          ref={titleRef}
-          size="md"
-          label="Заголовок"
-          labelProps={{ fw: 620 }}
-          placeholder="Вставьте заголовок"
-          description={
-            <FieldDescription
-              hint="До 400 знаков. Можно оставить пустым, если заполнен текст."
-              length={titleLength}
-              limit={LIMITS.title}
-              invalid={titleInvalid}
-            />
-          }
-          rows={2}
-          resize="vertical"
-          styles={titleInvalid ? INVALID_FIELD_STYLES : FIELD_STYLES}
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            clearIssue("title");
-          }}
-          error={titleErrorProp}
-          errorProps={{ id: "title-error", role: "alert" }}
-          rightSection={
-            showTitleClear ? (
-              <ActionIcon
-                variant="light"
-                color="gray"
-                size={32}
-                aria-label="Очистить заголовок"
-                title="Очистить заголовок"
-                onClick={() => clearField("title")}
-              >
-                <IconX size={18} stroke={1.8} aria-hidden="true" />
-              </ActionIcon>
-            ) : null
-          }
-          rightSectionPointerEvents="all"
-          disabled={pending}
+      {collapsed && cardSnapshot ? (
+        <SourceCard
+          title={cardSnapshot.title}
+          body={cardSnapshot.body}
+          onEdit={startEditing}
+          editButtonRef={editButtonRef}
         />
-
-        <Textarea
-          id="body"
-          ref={bodyRef}
-          mt="lg"
-          size="md"
-          label="Текст новости"
-          labelProps={{ fw: 620 }}
-          placeholder="Вставьте текст новости"
-          description={
-            <FieldDescription
-              hint="До 6 000 знаков. Можно оставить пустым, если заполнен заголовок."
-              length={bodyLength}
-              limit={LIMITS.body}
-              invalid={bodyInvalid}
-            />
-          }
-          rows={6}
-          resize="vertical"
-          styles={bodyInvalid ? INVALID_FIELD_STYLES : FIELD_STYLES}
-          value={body}
-          onChange={(e) => {
-            setBody(e.target.value);
-            clearIssue("body");
-          }}
-          error={bodyErrorProp}
-          errorProps={{ id: "body-error", role: "alert" }}
-          rightSection={
-            showBodyClear ? (
-              <ActionIcon
-                variant="light"
-                color="gray"
-                size={32}
-                aria-label="Очистить текст новости"
-                title="Очистить текст новости"
-                onClick={() => clearField("body")}
-              >
-                <IconX size={18} stroke={1.8} aria-hidden="true" />
-              </ActionIcon>
-            ) : null
-          }
-          rightSectionPointerEvents="all"
-          disabled={pending}
-        />
-
-        {issues.request && !notice ? (
-          <Alert
-            mt="lg"
-            color="red"
-            variant="light"
-            radius="sm"
-            data-tone="error"
-            icon={<IconAlertTriangle size={18} stroke={1.8} aria-hidden="true" />}
-          >
-            <Text size="sm" fw={550}>
-              {issues.request}
-            </Text>
-          </Alert>
-        ) : null}
-        {notice ? <NoticeAlert notice={notice} /> : null}
-
-        <Divider mt="lg" />
-        <Group justify="flex-end" align="center" gap="sm" wrap="wrap" pt="md">
-          {canClearForm ? (
-            <Button
-              type="button"
-              variant="subtle"
-              color="gray"
-              size="sm"
-              mr="auto"
-              leftSection={<IconTrash size={18} stroke={1.8} aria-hidden="true" />}
-              onClick={openClearDialog}
+      ) : null}
+      {collapsed ? null : (
+        <form onSubmit={onSubmit} noValidate>
+          {missing ? (
+            <Alert
+              id="required"
+              color="red"
+              variant="light"
+              radius="sm"
+              py="sm"
+              px={14}
+              mb="md"
+              fz="sm"
+              fw={550}
+              c="red"
+              icon={<IconInfoCircle size={18} stroke={1.8} aria-hidden="true" />}
             >
-              Очистить форму
-            </Button>
+              {REQUIRED_MESSAGE}
+            </Alert>
           ) : null}
-          <Button type="submit" size="md" disabled={pending} loading={pending}>
-            {pending ? "Разбираем…" : "Разобрать"}
-          </Button>
-        </Group>
-      </form>
+
+          <Textarea
+            id="title"
+            ref={titleRef}
+            size="md"
+            label="Заголовок"
+            labelProps={{ fw: 620 }}
+            placeholder="Вставьте заголовок"
+            description={
+              <FieldDescription
+                hint="До 400 знаков. Можно оставить пустым, если заполнен текст."
+                length={titleLength}
+                limit={LIMITS.title}
+                invalid={titleInvalid}
+              />
+            }
+            rows={2}
+            resize="vertical"
+            styles={titleInvalid ? INVALID_FIELD_STYLES : FIELD_STYLES}
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              clearIssue("title");
+            }}
+            error={titleErrorProp}
+            errorProps={{ id: "title-error", role: "alert" }}
+            rightSection={
+              showTitleClear ? (
+                <ActionIcon
+                  variant="light"
+                  color="gray"
+                  size={32}
+                  aria-label="Очистить заголовок"
+                  title="Очистить заголовок"
+                  onClick={() => clearField("title")}
+                >
+                  <IconX size={18} stroke={1.8} aria-hidden="true" />
+                </ActionIcon>
+              ) : null
+            }
+            rightSectionPointerEvents="all"
+            disabled={pending}
+          />
+
+          <Textarea
+            id="body"
+            ref={bodyRef}
+            mt="lg"
+            size="md"
+            label="Текст новости"
+            labelProps={{ fw: 620 }}
+            placeholder="Вставьте текст новости"
+            description={
+              <FieldDescription
+                hint="До 6 000 знаков. Можно оставить пустым, если заполнен заголовок."
+                length={bodyLength}
+                limit={LIMITS.body}
+                invalid={bodyInvalid}
+              />
+            }
+            rows={6}
+            resize="vertical"
+            styles={bodyInvalid ? INVALID_FIELD_STYLES : FIELD_STYLES}
+            value={body}
+            onChange={(e) => {
+              setBody(e.target.value);
+              clearIssue("body");
+            }}
+            error={bodyErrorProp}
+            errorProps={{ id: "body-error", role: "alert" }}
+            rightSection={
+              showBodyClear ? (
+                <ActionIcon
+                  variant="light"
+                  color="gray"
+                  size={32}
+                  aria-label="Очистить текст новости"
+                  title="Очистить текст новости"
+                  onClick={() => clearField("body")}
+                >
+                  <IconX size={18} stroke={1.8} aria-hidden="true" />
+                </ActionIcon>
+              ) : null
+            }
+            rightSectionPointerEvents="all"
+            disabled={pending}
+          />
+
+          {issues.request && !notice ? (
+            <Alert
+              mt="lg"
+              color="red"
+              variant="light"
+              radius="sm"
+              data-tone="error"
+              icon={<IconAlertTriangle size={18} stroke={1.8} aria-hidden="true" />}
+            >
+              <Text size="sm" fw={550}>
+                {issues.request}
+              </Text>
+            </Alert>
+          ) : null}
+          {notice ? <NoticeAlert notice={notice} /> : null}
+
+          <Divider mt="lg" />
+          <Group justify="flex-end" align="center" gap="sm" wrap="wrap" pt="md">
+            {canClearForm ? (
+              <Button
+                type="button"
+                variant="subtle"
+                color="gray"
+                size="sm"
+                mr="auto"
+                leftSection={<IconTrash size={18} stroke={1.8} aria-hidden="true" />}
+                onClick={openClearDialog}
+              >
+                Очистить форму
+              </Button>
+            ) : null}
+            {editing && result ? (
+              <Button
+                type="button"
+                variant="default"
+                size="md"
+                disabled={pending}
+                onClick={cancelEditing}
+              >
+                Отмена
+              </Button>
+            ) : null}
+            <Button type="submit" size="md" disabled={pending} loading={pending}>
+              {pending ? "Разбираем…" : "Разобрать"}
+            </Button>
+          </Group>
+        </form>
+      )}
 
       <Modal
         opened={clearDialogOpen}
@@ -539,8 +681,9 @@ export function AnalyzeForm() {
         withCloseButton={false}
       >
         <Text size="sm" c="dimmed">
-          Будут удалены оба поля — «Заголовок» и «Текст новости», — а также результат разбора,
-          ошибки и уведомления. Действие нельзя отменить.
+          {editing
+            ? "Будут удалены оба поля — «Заголовок» и «Текст новости», — а также ошибки и уведомления. Предыдущий разбор останется под формой."
+            : "Будут удалены оба поля — «Заголовок» и «Текст новости», — а также результат разбора, ошибки и уведомления. Действие нельзя отменить."}
         </Text>
         <Group justify="flex-end" gap="sm" mt="lg">
           <Button type="button" variant="default" data-autofocus onClick={cancelClearDialog}>
@@ -552,7 +695,16 @@ export function AnalyzeForm() {
         </Group>
       </Modal>
 
-      {result ? <AnalysisResult result={result} /> : null}
+      {result ? (
+        <>
+          {editing ? (
+            <Title order={2} mt={30} mb={0}>
+              Предыдущий разбор
+            </Title>
+          ) : null}
+          <AnalysisResult result={result} />
+        </>
+      ) : null}
     </>
   );
 }
