@@ -81,7 +81,14 @@ describe("границы редизайна (KB-021)", () => {
       /location\.hash|hashchange|#example\b|\bПримеры для прототипа/,
       "the prototype's demo state machine is not ported",
     );
-    expectNoMatch(/«?Примеры»?|Новый разбор/, "the prototype's demo controls are not ported");
+    expectNoMatch(/«?Примеры»/, "the prototype's demo controls are not ported");
+    // KB-026: the text «Новый разбор» is the form heading (the prototype's
+    // formTitle), so only the prototype *button* stays forbidden — its id, its
+    // aria-label on a button, and its plus icon; the heading carries none of those.
+    expectNoMatch(
+      /id="new"|aria-label="Новый разбор"|#plus\b/,
+      "the prototype's «Новый разбор» button is not ported (KB-026 heading text is allowed)",
+    );
     // The prototype's canned examples, by their own headlines.
     for (const headline of ["Сенсация на кухне", "Закрытие сквера", "Открытие библиотеки"]) {
       expectNoMatch(new RegExp(headline), "the prototype's canned examples are not ported");

@@ -47,6 +47,22 @@ function previousResultHeading(page: Page) {
   return page.getByRole("heading", { name: "Предыдущий разбор" });
 }
 
+/** KB-026: the page heading follows the form state, as in the prototype. */
+const NEW_HEADING = "Новый разбор";
+const EDIT_HEADING = "Редактирование новости";
+const RESULT_HEADING = "Разбор новости";
+
+function pageHeading(page: Page, name: string) {
+  return page.getByRole("heading", { name, level: 1 });
+}
+
+/** Exactly one h1 in main, and it is the one the current state asks for. */
+async function expectSinglePageHeading(page: Page, name: string) {
+  await expect(pageHeading(page, name)).toBeVisible();
+  await expect(page.locator("main h1")).toHaveCount(1);
+  await expect(page.locator("main h1")).toHaveText(name);
+}
+
 /** Counts the real analyses the browser sends, so "no request" can be proven. */
 function countAnalyzePosts(page: Page) {
   const counter = { posts: 0 };
@@ -125,6 +141,121 @@ function schemeColors(card: Locator) {
     };
   });
 }
+
+test.describe("заголовок страницы по состояниям формы (KB-026)", () => {
+  test("полный цикл: Новый разбор → Разбор новости → Редактирование → обратно", async ({
+    page,
+  }) => {
+    const posts = countAnalyzePosts(page);
+    await page.goto("/");
+
+    // Fresh form: one h1, the prototype's form title; no result heading anywhere.
+    await expectSinglePageHeading(page, NEW_HEADING);
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCount(0);
+    await expect(pageHeading(page, EDIT_HEADING)).toHaveCount(0);
+    await expect(pageHeading(page, "Оценка подачи новости")).toHaveCount(0);
+    // The lead paragraph stays with the form.
+    await expect(page.locator(".lead")).toBeVisible();
+
+    await analyze(page, TITLE, BODY);
+    expect(posts.posts).toBe(1);
+
+    // After one successful analysis the form folds and only the result title is left;
+    // the lead paragraph does not hang over the result.
+    await expectSinglePageHeading(page, RESULT_HEADING);
+    await expect(pageHeading(page, NEW_HEADING)).toHaveCount(0);
+    await expect(page.locator(".lead")).toHaveCount(0);
+    await expect(sourceCard(page)).toBeVisible();
+    // The result-title air is the prototype's `.page-title` step below the heading.
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCSS("margin-bottom", "22px");
+    const headingBox = await pageHeading(page, RESULT_HEADING).boundingBox();
+    const cardBox = await sourceCard(page).boundingBox();
+    expect(headingBox && cardBox).toBeTruthy();
+    expect(Math.round(cardBox!.y - (headingBox!.y + headingBox!.height))).toBe(22);
+
+    // The pencil swaps back to the editing title, the previous analysis below.
+    await editButton(page).click();
+    await expectSinglePageHeading(page, EDIT_HEADING);
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCount(0);
+    await expect(previousResultHeading(page)).toBeVisible();
+    expect(posts.posts).toBe(1);
+
+    // «Отмена» folds back to the result title without a new POST.
+    await page.getByRole("button", { name: "Отмена", exact: true }).click();
+    await expectSinglePageHeading(page, RESULT_HEADING);
+    await expect(pageHeading(page, EDIT_HEADING)).toHaveCount(0);
+    expect(posts.posts).toBe(1);
+
+    // A second editing round that succeeds lands on the result title again.
+    await editButton(page).click();
+    await expectSinglePageHeading(page, EDIT_HEADING);
+    await analyze(page, NEUTRAL_TITLE, NEUTRAL_BODY);
+    expect(posts.posts).toBe(2);
+    await expectSinglePageHeading(page, RESULT_HEADING);
+    await expect(sourceCard(page).getByRole("heading", { name: NEUTRAL_TITLE })).toBeVisible();
+  });
+
+  test("очистка целой формы на свежей форме заголовок не переключает", async ({ page }) => {
+    await page.goto("/");
+    await titleField(page).fill(TITLE);
+    await bodyField(page).fill(BODY);
+
+    const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Очистить форму", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Очистить", exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    await expectSinglePageHeading(page, NEW_HEADING);
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCount(0);
+    await expect(titleField(page)).toHaveValue("");
+    await expect(bodyField(page)).toHaveValue("");
+  });
+
+  test("очистка внутри редактора сохраняет заголовок редактирования и предыдущий разбор", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await analyze(page, TITLE, BODY);
+    await editButton(page).click();
+    await expectSinglePageHeading(page, EDIT_HEADING);
+
+    const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Очистить форму", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Очистить", exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    await expectSinglePageHeading(page, EDIT_HEADING);
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCount(0);
+    await expect(titleField(page)).toHaveValue("");
+    await expect(bodyField(page)).toHaveValue("");
+    await expect(previousResultHeading(page)).toBeVisible();
+    await expect(page.locator(".result")).toBeVisible();
+  });
+
+  test("узкий viewport: текущий заголовок виден без горизонтальной прокрутки", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/");
+    await expectSinglePageHeading(page, NEW_HEADING);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+
+    await analyze(page, TITLE, BODY);
+    await expectSinglePageHeading(page, RESULT_HEADING);
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCSS("margin-bottom", "16px");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+
+    await editButton(page).click();
+    await expectSinglePageHeading(page, EDIT_HEADING);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
+  });
+});
 
 test.describe("карточка исходной новости", () => {
   test("после успешного разбора форма сворачивается в карточку с результатом под ней", async ({
@@ -352,6 +483,9 @@ test.describe("карточка исходной новости", () => {
 
     // The editor keeps the typed text, the failure is announced above the form,
     // and the previous analysis is still there to compare against.
+    // KB-026: the failed resubmission does not switch the page heading back.
+    await expectSinglePageHeading(page, EDIT_HEADING);
+    await expect(pageHeading(page, RESULT_HEADING)).toHaveCount(0);
     await expect(page.locator("[data-tone]")).toContainText("Модель недоступна.");
     await expect(titleField(page)).toHaveValue(`${TITLE} и ещё кое-что`);
     await expect(previousResultHeading(page)).toBeVisible();

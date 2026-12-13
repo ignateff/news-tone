@@ -506,15 +506,23 @@ export function AnalyzeForm() {
   return (
     <>
       {collapsed && cardSnapshot ? (
-        <SourceCard
-          title={cardSnapshot.title}
-          body={cardSnapshot.body}
-          onEdit={startEditing}
-          editButtonRef={editButtonRef}
-        />
+        <>
+          <h1 data-result-title>Разбор новости</h1>
+          <SourceCard
+            title={cardSnapshot.title}
+            body={cardSnapshot.body}
+            onEdit={startEditing}
+            editButtonRef={editButtonRef}
+          />
+        </>
       ) : null}
       {collapsed ? null : (
         <form onSubmit={onSubmit} noValidate>
+          <h1>{editing ? "Редактирование новости" : "Новый разбор"}</h1>
+          <p className="lead">
+            Вставьте заголовок и/или текст новости. Разбор покажет приёмы подачи с дословными
+            цитатами и, когда есть основания, общий уровень желтизны. Текст никуда не сохраняется.
+          </p>
           {missing ? (
             <Alert
               id="required"

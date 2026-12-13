@@ -58,14 +58,30 @@ main {
   padding: 34px 0 3rem;
 }
 h1 {
-  /* `page.tsx` draws a plain `<h1>`, so the heading scale of the theme
-     (`headings.sizes.h1`: clamp(30px, 3vw, 38px), 1.18, 720) is read through
-     the variables Mantine publishes for it. */
+  /* `AnalyzeForm` draws a plain `<h1>` in each of its states, so the heading
+     scale of the theme (`headings.sizes.h1`: clamp(30px, 3vw, 38px), 1.18,
+     720) is read through the variables Mantine publishes for it. */
   font-size: var(--mantine-h1-font-size);
   font-weight: var(--mantine-h1-font-weight);
   line-height: var(--mantine-h1-line-height);
   letter-spacing: -0.043em;
   margin: 0;
+}
+/* KB-026: the result heading takes the prototype's `.page-title` air below it
+   (22px, 18px under 830px, 16px under 720px); the source card already carries
+   its own 22px bottom margin, so the two rhythm steps stay pinned in e2e. */
+main h1[data-result-title] {
+  margin-bottom: 22px;
+}
+@media (max-width: 51.875em) {
+  main h1[data-result-title] {
+    margin-bottom: 18px;
+  }
+}
+@media (max-width: 45em) {
+  main h1[data-result-title] {
+    margin-bottom: 16px;
+  }
 }
 .lead {
   /* The prototype's sub-heading line: `--secondary` in both schemes. */

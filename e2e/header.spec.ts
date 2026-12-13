@@ -37,7 +37,7 @@ test.describe("шапка приложения (KB-016)", () => {
     await expect(toggle).toHaveCSS("width", "38px");
     await expect(toggle).toHaveCSS("border-radius", "10px");
     // The existing page is untouched by the header: the form is still there.
-    await expect(page.getByRole("heading", { name: "Оценка подачи новости" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Новый разбор" })).toBeVisible();
     await expect(page.getByLabel("Заголовок", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Разобрать" })).toBeVisible();
   });
