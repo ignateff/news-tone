@@ -209,8 +209,9 @@ docker run -d --init -p 3000:3000 \
 | `pnpm lint:docker`               | hadolint по `Dockerfile` (образ закреплён по digest)                    |
 | `pnpm smoke:provider`            | один живой запрос к Jev после сборки (без ключа — код 2)                |
 | `pnpm secrets:check`             | gitleaks по рабочему дереву (в CI — также по коммитам)                  |
+| `pnpm test:commitlint`           | адресная проверка правила scope в commitlint через настоящий CLI        |
 
-Коммиты требуют scope `KB-006`, `KB-007`, `KB-008`, `KB-009`, `KB-010`, `KB-011`, `KB-014`, `KB-015`, `KB-016`, `KB-017`, `KB-018`, `KB-019`, `KB-020` или `KB-021` (commitlint) и проходят проверку секретов в pre-commit (husky).
+Коммиты используют conventional-формат `type(KB-NNN): …`: scope обязателен и соответствует ровно трёхзначному идентификатору Fusion-задачи (`KB-` + три цифры, например `KB-024`) — новый номер вручную регистрировать не требуется (commitlint). Коммиты также проходят проверку секретов в pre-commit (husky).
 
 CI (`.github/workflows/ci.yml`) повторяет эти гейты после frozen install с Node 24, pnpm 10.19.0 и Go, без ключей и без обращения к моделям. Отдельная job `container` собирает образ и гоняет `pnpm test:container` (hadolint + дымовые проверки в Docker), поэтому сломанный `Dockerfile` или утёкший в слой секрет не доедет до релизного тега.
 

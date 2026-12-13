@@ -1,26 +1,30 @@
+const scopePattern = /^KB-\d{3}$/;
+
+// Any syntactically valid Fusion task id (KB- plus exactly three digits) is
+// an accepted scope; a new task never needs a config edit first. Existence
+// of the task is deliberately not checked (no board/network access here),
+// and an empty scope stays the sole diagnostic of "scope-empty".
+const fusionTaskScopeRule = (parsed) => {
+  const scope = parsed.scope;
+  if (!scope) {
+    return [true];
+  }
+  return scopePattern.test(scope)
+    ? [true]
+    : [false, "scope must match KB- followed by exactly three digits (for example, KB-024)"];
+};
+
 module.exports = {
   extends: ["@commitlint/config-conventional"],
+  plugins: [
+    {
+      rules: {
+        "scope-fusion-task": fusionTaskScopeRule,
+      },
+    },
+  ],
   rules: {
-    "scope-enum": [
-      2,
-      "always",
-      [
-        "KB-006",
-        "KB-007",
-        "KB-008",
-        "KB-009",
-        "KB-010",
-        "KB-011",
-        "KB-014",
-        "KB-015",
-        "KB-016",
-        "KB-017",
-        "KB-018",
-        "KB-019",
-        "KB-020",
-        "KB-021",
-      ],
-    ],
+    "scope-fusion-task": [2, "always"],
     "scope-empty": [2, "never"],
   },
 };
