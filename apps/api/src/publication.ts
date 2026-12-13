@@ -96,6 +96,10 @@ function usableEvidence(evidence: EvidenceLike | null): evidence is Required<Evi
   );
 }
 
+function rejectedOf(outcome: ReturnType<typeof assessEvidence>): Publication["rejectedFindings"] {
+  return outcome.rejected.map(() => ({ reason: "invalid_evidence" as const }));
+}
+
 function toPublished(findings: VerifiedFinding[]): PublishedFinding[] {
   return findings.map((f) => ({
     type: f.type,
@@ -122,8 +126,6 @@ export function canEvaluateBaseline(
 
 export function publishResult(input: PublicationInput): Publication {
   const { sample, evidence, classifierLevel, classifierInfo, classifierMetrics } = input;
-  const rejectedOf = (outcome: ReturnType<typeof assessEvidence>) =>
-    outcome.rejected.map(() => ({ reason: "invalid_evidence" as const }));
 
   // 1. Search failed or returned an unusable answer (incl. unknown genre).
   if (!usableEvidence(evidence)) {

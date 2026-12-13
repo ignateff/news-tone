@@ -9,7 +9,7 @@ if (!apiKey) {
   await checkJev(apiKey);
 }
 
-async function checkJev(apiKey) {
+async function checkJev(providerKey) {
   let createOpenCodeGoModels;
   let rubric;
   try {
@@ -22,7 +22,7 @@ async function checkJev(apiKey) {
   }
 
   try {
-    const models = createOpenCodeGoModels({ apiKey, rubric });
+    const models = createOpenCodeGoModels({ apiKey: providerKey, rubric });
     const result = await models.classify({
       title: "ШОК: цены рухнули",
       body: "Цены снизились на один процент, сообщили статистики.",

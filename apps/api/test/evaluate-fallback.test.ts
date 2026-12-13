@@ -96,7 +96,7 @@ describe("eval:fallback deterministic run", () => {
     expect(seenMaterials).toHaveLength(36);
     for (const material of seenMaterials) {
       const parsed = JSON.parse(material) as Record<string, unknown>;
-      expect(Object.keys(parsed).sort()).toEqual(["body", "title"]);
+      expect(Object.keys(parsed).toSorted()).toEqual(["body", "title"]);
     }
 
     const waterNeutral = rows.find((r) => r.id === "water-neutral")!;

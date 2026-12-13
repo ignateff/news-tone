@@ -407,7 +407,7 @@ describe("OpenCodeGo adapters (transport mocked)", () => {
     const body = JSON.parse(calls[0].init.body);
     expect(body.model).toBe("qwen3.8-flash");
     expect(body.messages[0].role).toBe("system");
-    expect(body.messages[0].content).toContain('{\"level\":\"none|low|medium|high\"}');
+    expect(body.messages[0].content).toContain('{"level":"none|low|medium|high"}');
     expect(body.messages[0].content).toContain("c0");
     expect(JSON.parse(body.messages[1].content)).toEqual(sample);
     expect(calls[0].init.headers["x-opencode-session"]).toMatch(/^ses_/);

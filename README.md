@@ -190,27 +190,27 @@ docker run -d --init -p 3000:3000 \
 
 ## Команды
 
-| Команда                          | Что делает                                                              |
-| -------------------------------- | ----------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile` | чистая установка по lockfile                                            |
-| `pnpm dev`                       | Next.js + Fastify на loopback (3000/3001), собирает shared              |
-| `pnpm generate`                  | TypeSpec → OpenAPI 3.1 → Orval-клиент (`generated/`, не править руками) |
-| `pnpm generate:check`            | регенерация без расхождений с закоммиченным `generated/`                |
-| `pnpm lint`                      | oxlint                                                                  |
-| `pnpm format:check`              | oxfmt --check                                                           |
-| `pnpm knip`                      | проверка мёртвого кода и зависимостей                                   |
-| `pnpm typecheck`                 | `tsc --build` по проекту                                                |
-| `pnpm test:unit`                 | unit-тесты shared (рубрика, `assessEvidence`)                           |
-| `pnpm test:contract`             | HTTP-контрактные и транспортные тесты API                               |
-| `pnpm build`                     | shared → api → web                                                      |
-| `pnpm e2e`                       | Playwright в Chromium (детерминированные модели, тестовые порты)        |
-| `pnpm e2e:production`            | production-сборка web → `next start` → smoke сохранённой тёмной схемы   |
-| `pnpm eval:fallback`             | живой прогон резервного классификатора на 18 синтетических материалах   |
-| `pnpm test:container`            | сборка образа и дымовые проверки контейнера в реальном Docker           |
-| `pnpm lint:docker`               | hadolint по `Dockerfile` (образ закреплён по digest)                    |
-| `pnpm smoke:provider`            | один живой запрос к Jev после сборки (без ключа — код 2)                |
-| `pnpm secrets:check`             | gitleaks по рабочему дереву (в CI — также по коммитам)                  |
-| `pnpm test:commitlint`           | адресная проверка правила scope в commitlint через настоящий CLI        |
+| Команда                          | Что делает                                                                |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile` | чистая установка по lockfile                                              |
+| `pnpm dev`                       | Next.js + Fastify на loopback (3000/3001), собирает shared                |
+| `pnpm generate`                  | TypeSpec → OpenAPI 3.1 → Orval-клиент (`generated/`, не править руками)   |
+| `pnpm generate:check`            | регенерация без расхождений с закоммиченным `generated/`                  |
+| `pnpm lint`                      | oxlint: успешный код и чистый вывод без предупреждений                    |
+| `pnpm format:check`              | oxfmt --check                                                             |
+| `pnpm knip`                      | проверка мёртвого кода и зависимостей: успешный код и вывод без подсказок |
+| `pnpm typecheck`                 | `tsc --build` по проекту                                                  |
+| `pnpm test:unit`                 | unit-тесты shared (рубрика, `assessEvidence`)                             |
+| `pnpm test:contract`             | HTTP-контрактные и транспортные тесты API                                 |
+| `pnpm build`                     | shared → api → web                                                        |
+| `pnpm e2e`                       | Playwright в Chromium (детерминированные модели, тестовые порты)          |
+| `pnpm e2e:production`            | production-сборка web → `next start` → smoke сохранённой тёмной схемы     |
+| `pnpm eval:fallback`             | живой прогон резервного классификатора на 18 синтетических материалах     |
+| `pnpm test:container`            | сборка образа и дымовые проверки контейнера в реальном Docker             |
+| `pnpm lint:docker`               | hadolint по `Dockerfile` (образ закреплён по digest)                      |
+| `pnpm smoke:provider`            | один живой запрос к Jev после сборки (без ключа — код 2)                  |
+| `pnpm secrets:check`             | gitleaks по рабочему дереву (в CI — также по коммитам)                    |
+| `pnpm test:commitlint`           | адресная проверка правила scope в commitlint через настоящий CLI          |
 
 Коммиты используют conventional-формат `type(KB-NNN): …`: scope обязателен и соответствует ровно трёхзначному идентификатору Fusion-задачи (`KB-` + три цифры, например `KB-024`) — новый номер вручную регистрировать не требуется (commitlint). Коммиты также проходят проверку секретов в pre-commit (husky).
 

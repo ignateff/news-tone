@@ -68,6 +68,24 @@ function fakeModels(overrides: Partial<ModelAdapters> = {}): ModelAdapters {
   };
 }
 
+function delayedModels(evidenceDelay: number, classifyDelay: number): ModelAdapters {
+  return fakeModels({
+    findEvidence: vi.fn(async () => {
+      await delay(evidenceDelay);
+      return (await fakeModels().findEvidence({ title: TITLE, body: BODY })) as any;
+    }),
+    classify: vi.fn(async () => {
+      await delay(classifyDelay);
+      return {
+        level: 2,
+        score: 0.5,
+        confidence: 0.9,
+        distribution: [0.05, 0.15, 0.7, 0.1] as number[],
+      };
+    }),
+  });
+}
+
 describe("GET /api/health", () => {
   it("responds ok without models", async () => {
     const app = buildTestApp({ models: null });
@@ -502,7 +520,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expectWithheldWithoutMetrics(body);
     expect(models.classifyFallback).not.toHaveBeenCalled();
     expect(body.findings).toHaveLength(0);
-    expect(body.rejectedFindings).toHaveLength(1);
+    expect(body.rejectedFindings).toEqual([{ reason: "invalid_evidence" }]);
     expectMatchesOperationResponse(res, "/api/analyze", "post");
     await app.close();
   });
@@ -1081,25 +1099,11 @@ describe("POST /api/analyze — happy paths & status logic", () => {
   });
 
   it("same result regardless of adapter completion order", async () => {
-    const mk = (evidenceDelay: number, classifyDelay: number) =>
-      fakeModels({
-        findEvidence: vi.fn(async () => {
-          await delay(evidenceDelay);
-          return (await fakeModels().findEvidence({ title: TITLE, body: BODY })) as any;
-        }),
-        classify: vi.fn(async () => {
-          await delay(classifyDelay);
-          return {
-            level: 2,
-            score: 0.5,
-            confidence: 0.9,
-            distribution: [0.05, 0.15, 0.7, 0.1] as number[],
-          };
-        }),
-      });
-    const a = await runAnalyze(mk(60, 5));
-    const b = await runAnalyze(mk(5, 60));
+    const a = await runAnalyze(delayedModels(60, 5));
+    const b = await runAnalyze(delayedModels(5, 60));
     expect(a).toEqual(b);
+    expect(a.status).toBe("rated");
+    expect(a.level).toBe("medium");
   });
 
   it("no key configured -> 503 for valid input, health still ok", async () => {
