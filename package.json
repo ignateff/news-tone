@@ -19,6 +19,7 @@
     "build": "pnpm --filter @news-tone/shared build && pnpm --filter @news-tone/api build && pnpm --filter @news-tone/web build",
     "dev": "node scripts/dev.mjs",
     "e2e": "playwright test",
+    "e2e:production": "pnpm --filter @news-tone/shared build && pnpm --filter @news-tone/web build && playwright test --config playwright.production.config.ts",
     "eval:fallback": "pnpm --filter @news-tone/shared build && tsx apps/api/scripts/evaluate-fallback.ts",
     "secrets:check": "node scripts/secrets-check.mjs",
     "smoke:provider": "node scripts/smoke-provider.mjs"

@@ -12,7 +12,7 @@ import {
   UnstyledButton,
   useMantineColorScheme,
 } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
+import { useDisclosure, useMounted } from "@mantine/hooks";
 import { levels } from "@news-tone/shared";
 import { IconBook, IconMoon, IconSun, IconX } from "@tabler/icons-react";
 import classes from "./AppHeader.module.css";
@@ -29,7 +29,13 @@ const LEVEL_COLORS = ["level-none", "level-low", "level-medium", "level-high"] a
 export function AppHeader() {
   const [helpOpened, { open: openHelp, close: closeHelp }] = useDisclosure(false);
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
-  const dark = colorScheme === "dark";
+  const mounted = useMounted();
+  // Display state lags the real scheme until mount: the server cannot know
+  // the stored scheme, so its toggle is always the light one, and the first
+  // client render must say the same thing or hydration mismatches. Once
+  // mounted, the toggle mirrors the stored scheme. The click still toggles
+  // the factual Mantine state, never this display value.
+  const dark = mounted && colorScheme === "dark";
 
   return (
     <>

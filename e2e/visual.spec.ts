@@ -170,16 +170,27 @@ test.describe("сверка с прототипом (KB-021)", () => {
     });
     page.on("pageerror", (error) => failures.push(error.message));
 
-    // Both schemes are switched in place. A *reload* in the dark scheme is out of
-    // scope here: the choice is persisted (KB-016), so the server renders the
-    // light toggle and hydration reports a mismatch that predates this pass.
+    // Both schemes are switched in place, and a dark reload joins the pass
+    // (KB-022): the stored scheme is re-applied before first paint and the
+    // hydrated toggle agrees with it, so neither may log a hydration error.
+    // The analysis result itself is not persisted across a reload, so the
+    // light result below is produced by an explicit re-analysis.
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: width >= 768 ? 1000 : 844 });
       await page.goto("/");
       await page.getByRole("button", { name: "Тёмная тема" }).click();
       await analyze(page);
       await expect(meter(page)).toBeVisible();
+
+      await page.reload();
+      await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "dark");
+      const toggle = page.getByRole("button", { name: "Тёмная тема" });
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await expect(toggle.locator("svg.tabler-icon-sun")).toHaveCount(1);
+
       await page.getByRole("button", { name: "Тёмная тема" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "light");
+      await analyze(page);
       await expect(meter(page)).toBeVisible();
     }
 

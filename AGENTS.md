@@ -12,7 +12,7 @@
 - Локальный запуск (Next.js :3000 + Fastify :3001 на loopback): `pnpm dev`
 - Контракт: `pnpm generate` (TypeSpec → OpenAPI → Orval в `generated/`, не править руками), `pnpm generate:check`
 - Проверки: `pnpm lint` (oxlint), `pnpm format:check` (oxfmt), `pnpm knip`, `pnpm typecheck`
-- Тесты: `pnpm test:unit` (shared), `pnpm test:contract` (Fastify HTTP + транспортные адаптеры), `pnpm e2e` (Playwright/Chromium с детерминированными моделями)
+- Тесты: `pnpm test:unit` (shared), `pnpm test:contract` (Fastify HTTP + транспортные адаптеры), `pnpm e2e` (Playwright/Chromium с детерминированными моделями), `pnpm e2e:production` (production-сборка web + `next start`, smoke сохранённой тёмной схемы без hydration mismatch; standalone-контейнер не заменяет)
 - Сборка: `pnpm build` (shared → api → web)
 - Секреты: `pnpm secrets:check` (gitleaks); коммиты — conventional-формат `type(KB-NNN): …`, scope обязателен и соответствует ровно трёхзначному идентификатору Fusion-задачи (`KB-` + три цифры, например `KB-024`); новый номер вручную регистрировать не требуется (commitlint)
 - Точки входа: `contract/main.tsp`, `apps/api/src/server.ts`, `apps/api/src/app.ts` (`buildApp`), допуск — `apps/api/src/admission/*`, профиль стоимости — `apps/api/src/models/cost-profile.ts`, `apps/web/src/app/page.tsx`, тема Mantine — `apps/web/src/app/theme.ts`, форма — `apps/web/src/app/_components/AnalyzeForm.tsx`, индикатор желтизны — `apps/web/src/app/_components/YellowToneGauge.tsx` (вычисления и проценты — чистый `gaugeScale.ts` рядом), приёмы подачи — `apps/web/src/app/_components/FindingCard.tsx` (иконки и подписи приёмов — чистый `technique-icons.ts` рядом), сверка вёрстки с макетом — `scripts/visual-review.mjs` (`--measure`) вместе с `e2e/visual.spec.ts`

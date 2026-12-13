@@ -38,6 +38,8 @@ jobs:
           test "$status" -eq 2
           grep -F 'Задайте OPENCODE_API_KEY' <<< "$message"
       - run: pnpm e2e
+      - name: Production dark-scheme hydration smoke (next build + next start)
+        run: pnpm e2e:production
       - name: Lint commit messages
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

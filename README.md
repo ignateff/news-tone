@@ -204,6 +204,7 @@ docker run -d --init -p 3000:3000 \
 | `pnpm test:contract`             | HTTP-контрактные и транспортные тесты API                               |
 | `pnpm build`                     | shared → api → web                                                      |
 | `pnpm e2e`                       | Playwright в Chromium (детерминированные модели, тестовые порты)        |
+| `pnpm e2e:production`            | production-сборка web → `next start` → smoke сохранённой тёмной схемы   |
 | `pnpm eval:fallback`             | живой прогон резервного классификатора на 18 синтетических материалах   |
 | `pnpm test:container`            | сборка образа и дымовые проверки контейнера в реальном Docker           |
 | `pnpm lint:docker`               | hadolint по `Dockerfile` (образ закреплён по digest)                    |
@@ -212,6 +213,8 @@ docker run -d --init -p 3000:3000 \
 | `pnpm test:commitlint`           | адресная проверка правила scope в commitlint через настоящий CLI        |
 
 Коммиты используют conventional-формат `type(KB-NNN): …`: scope обязателен и соответствует ровно трёхзначному идентификатору Fusion-задачи (`KB-` + три цифры, например `KB-024`) — новый номер вручную регистрировать не требуется (commitlint). Коммиты также проходят проверку секретов в pre-commit (husky).
+
+`pnpm e2e:production` собирает `@news-tone/shared` и `@news-tone/web`, поднимает `next start` на отдельном порту (3200, `E2E_PRODUCTION_WEB_PORT`) без API и в Chromium на ширинах 1280 и 390 проверяет главную страницу с засеянным `mantine-color-scheme-value=dark`: тёмная схема на первом рендере, согласованный переключатель после гидратации и ноль ошибок консоли/страницы. В отличие от `pnpm e2e` (детерминированные модели и `next dev`, который терпит hydration mismatch) этот smoke ловит именно production-поведение React; standalone-контейнер он не заменяет — его по-прежнему проверяет `pnpm test:container`.
 
 CI (`.github/workflows/ci.yml`) повторяет эти гейты после frozen install с Node 24, pnpm 10.19.0 и Go, без ключей и без обращения к моделям. Отдельная job `container` собирает образ и гоняет `pnpm test:container` (hadolint + дымовые проверки в Docker), поэтому сломанный `Dockerfile` или утёкший в слой секрет не доедет до релизного тега.
 

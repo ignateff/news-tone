@@ -6,6 +6,9 @@ const createLogDir = `node -e "require('node:fs').mkdirSync('test-results', { re
 
 export default defineConfig({
   testDir: "./e2e",
+  // The production smoke needs its own `next start` server and would only
+  // exercise the dev build here, where hydration mismatches stay silent.
+  testIgnore: "**/production/**",
   timeout: 60_000,
   workers: 1,
   use: {

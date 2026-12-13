@@ -70,6 +70,15 @@ test.describe("шапка приложения (KB-016)", () => {
   test("переключатель меняет схему, запоминает выбор и переживает перезагрузку", async ({
     page,
   }) => {
+    // Listeners go on before the first navigation: the reload below is the
+    // case that used to mismatch (server light markup, client dark state).
+    const failures: string[] = [];
+    const hydration: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") failures.push(message.text());
+    });
+    page.on("pageerror", (error) => failures.push(error.message));
+
     await page.goto("/");
     expect(await colorScheme(page)).toBe("light");
 
@@ -88,10 +97,29 @@ test.describe("шапка приложения (KB-016)", () => {
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute(SCHEME_ATTRIBUTE, "dark");
     await expect(page.locator("header")).toHaveCSS("background-color", "rgb(26, 35, 53)");
+    // After hydration the toggle from the server's light markup agrees with
+    // the stored dark scheme: pressed, with the Sun for switching back.
+    const reloadedToggle = page.getByRole("button", { name: "Тёмная тема" });
+    await expect(reloadedToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(reloadedToggle.locator("svg.tabler-icon-sun")).toHaveCount(1);
 
     await page.getByRole("button", { name: "Тёмная тема" }).click();
     await expect(page.locator("html")).toHaveAttribute(SCHEME_ATTRIBUTE, "light");
     await expect(page.locator("header")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(reloadedToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(reloadedToggle.locator("svg.tabler-icon-moon")).toHaveCount(1);
+
+    for (const text of failures) {
+      if (
+        /hydrat|did not match|does not match|Text content does not match|Minified React error #(418|423|425)/i.test(
+          text,
+        )
+      ) {
+        hydration.push(text);
+      }
+    }
+    expect(hydration, "hydration diagnostics").toEqual([]);
+    expect(failures, "console errors and page errors").toEqual([]);
   });
 
   test("ColorSchemeScript стоит в head до контента страницы", async ({ page }) => {
