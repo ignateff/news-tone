@@ -97,11 +97,24 @@ export const SourceField = {
   body: 'body',
 } as const;
 
+/**
+ * Сила отдельной находки: 1 — локальная формулировка; 2 — выраженный приём, заметно меняющий восприятие. Это не уровень желтизны и не вес по рубрике.
+ */
+export type FindingStrength = typeof FindingStrength[keyof typeof FindingStrength];
+
+
+export const FindingStrength = {
+  NUMBER_1: 1,
+  NUMBER_2: 2,
+} as const;
+
 export interface Finding {
   type: Technique;
   source: SourceField;
   quote: string;
   explanation: string;
+  /** Сила отдельной находки: 1 — локальная формулировка; 2 — выраженный приём, заметно меняющий восприятие. Это не уровень желтизны и не вес по рубрике. */
+  strength: FindingStrength;
   [key: string]: unknown;
 }
 

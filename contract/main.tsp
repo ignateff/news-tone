@@ -32,6 +32,8 @@ model Finding {
   source: SourceField;
   quote: string;
   explanation: string;
+  @doc("Сила отдельной находки: 1 — локальная формулировка; 2 — выраженный приём, заметно меняющий восприятие. Это не уровень желтизны и не вес по рубрике.")
+  strength: 1 | 2;
 }
 
 model RejectedFinding {

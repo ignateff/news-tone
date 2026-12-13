@@ -79,6 +79,21 @@ export function sourceLabel(source: string): string {
 }
 
 /**
+ * Intensity labels of one finding's verified strength (KB-025): a local
+ * wording vs a technique that noticeably changes perception. The badge
+ * text is the encoding itself — colour never carries this alone.
+ */
+const STRENGTH_LABELS: Record<number, string> = {
+  1: "Лёгкая формулировка",
+  2: "Выраженный приём",
+};
+
+/** Human name of a finding's strength; an unknown value is shown as it arrived. */
+export function strengthLabel(strength: number): string {
+  return STRENGTH_LABELS[strength] ?? String(strength);
+}
+
+/**
  * Text of the expand-all button.
  *
  * "Свернуть все" only when every finding is open and there is at least one

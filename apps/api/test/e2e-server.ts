@@ -57,6 +57,23 @@ export const fakeModels: ModelAdapters = {
     }
     if (title.includes("Поиск (e2e)")) throw new Error("search unavailable (e2e)");
     if (title.includes("Нейтрально (e2e)")) return { genre: "news", findings: [] };
+    // KB-025: one strong finding. Its real Jev (substituted transport below)
+    // answers level 2, agreeing with the baseline this single finding implies.
+    if (title.includes("Сильная находка (e2e)")) {
+      return {
+        genre: "news",
+        findings: [
+          {
+            type: "fear",
+            source: "body",
+            quote: "срочно бегите покупать",
+            explanation: "Искусственная срочность нагнетает тревогу.",
+            strength: 2,
+            headlineMismatch: false,
+          },
+        ],
+      };
+    }
     // The slow scenario's delay lives in classify() (31 s Jev fits under its
     // 45 s cap): the search stays within its 25 s cap, so the whole analysis
     // still takes longer than Next's default 30 s rewrite timeout.

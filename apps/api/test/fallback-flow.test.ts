@@ -122,7 +122,7 @@ describe("Symptom Verification: Jev 403 RegionError -> one fallback inside one P
     const { res, calls, body } = await analyzeWith(REGION_ERROR);
     expect(res.statusCode).toBe(200);
     expect(body.findings).toEqual([
-      expect.objectContaining({ type: "labels", quote: "Это провал." }),
+      expect.objectContaining({ type: "labels", quote: "Это провал.", strength: 1 }),
     ]);
     expect(body.level).toBe("low");
     expect(body.classifier).toEqual({ model: "qwen3.8-flash", fallback: true });
@@ -154,7 +154,12 @@ describe("Symptom Verification: agreeing Jev response keeps the primary provenan
     expect(body.level).toBe("low");
     expect(body.reason).toBeNull();
     expect(body.findings).toEqual([
-      expect.objectContaining({ type: "labels", source: "body", quote: "Это провал." }),
+      expect.objectContaining({
+        type: "labels",
+        source: "body",
+        quote: "Это провал.",
+        strength: 1,
+      }),
     ]);
     expect(body.classifier).toEqual({ model: "jev-1.14", fallback: false });
     // KB-014: both provider shapes yield the same published metrics.
@@ -193,7 +198,7 @@ describe("Symptom Verification: agreeing Jev response keeps the primary provenan
     expect(body.reason).toBe("level-mismatch");
     expect(body).not.toHaveProperty("metrics");
     expect(body.findings).toEqual([
-      expect.objectContaining({ type: "labels", quote: "Это провал." }),
+      expect.objectContaining({ type: "labels", quote: "Это провал.", strength: 1 }),
     ]);
 
     const { searches, jevAttempts, fallbacks } = operationCalls(calls);

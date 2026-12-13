@@ -349,7 +349,10 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.metrics).toEqual(PRIMARY_METRICS);
     expect(body.findings).toHaveLength(2);
     expect(body.findings[0]).toEqual(
-      expect.objectContaining({ type: "clickbait", source: "title", quote: TITLE }),
+      expect.objectContaining({ type: "clickbait", source: "title", quote: TITLE, strength: 1 }),
+    );
+    expect(body.findings[1]).toEqual(
+      expect.objectContaining({ type: "fear", source: "body", strength: 1 }),
     );
     await app.close();
   });
@@ -404,7 +407,9 @@ describe("POST /api/analyze — happy paths & status logic", () => {
         level: null,
         classifier: null,
       });
-      expect(body.findings).toEqual([expect.objectContaining({ source: "title", quote: TITLE })]);
+      expect(body.findings).toEqual([
+        expect.objectContaining({ source: "title", quote: TITLE, strength: 1 }),
+      ]);
       expect(models.classify).not.toHaveBeenCalled();
       expect(models.classifyFallback).not.toHaveBeenCalled();
       await app.close();
@@ -472,6 +477,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     });
     const body = res.json();
     expect(body.findings).toHaveLength(1);
+    expect(body.findings[0]).toEqual(expect.objectContaining({ strength: 1 }));
     expect(body.rejectedFindings).toEqual([{ reason: "invalid_evidence" }]);
     expect(body.status).toBe("rated");
     expect(body.level).toBe("low");
@@ -784,8 +790,8 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(body.status).toBe("rated");
     expect(body.level).toBe("medium");
     expect(body.findings).toEqual([
-      expect.objectContaining({ type: "fear", quote: "срочно бегите покупать" }),
-      expect.objectContaining({ type: "labels", quote: "Цены рухнули" }),
+      expect.objectContaining({ type: "fear", quote: "срочно бегите покупать", strength: 1 }),
+      expect.objectContaining({ type: "labels", quote: "Цены рухнули", strength: 1 }),
     ]);
     await app.close();
   });
@@ -953,6 +959,7 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expectWithheldWithoutMetrics(body);
     expect(body.classifier).toBeNull();
     expect(body.findings.map((f: any) => f.quote)).toEqual([TITLE]);
+    expect(body.findings[0]).toEqual(expect.objectContaining({ strength: 1 }));
     expect(models.classifyFallback).not.toHaveBeenCalled();
     await app.close();
   });
@@ -1136,6 +1143,87 @@ describe("POST /api/analyze — happy paths & status logic", () => {
     expect(models.findEvidence).not.toHaveBeenCalled();
     expect(models.classify).not.toHaveBeenCalled();
     await app.close();
+  });
+
+  // KB-025: the verified strength of a single finding is published, and the
+  // level/status of the same response are exactly what they were without it.
+  it("strong finding strength 2 reaches the rated body unchanged level", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({
+        genre: "news",
+        findings: [
+          {
+            type: "fear",
+            source: "body",
+            quote: "срочно бегите покупать",
+            explanation: "Искусственная срочность.",
+            strength: 2,
+            headlineMismatch: false,
+          },
+        ],
+      })),
+    });
+    const app = buildTestApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.status).toBe("rated");
+    expect(body.level).toBe("medium");
+    expect(body.findings).toEqual([expect.objectContaining({ type: "fear", strength: 2 })]);
+    expect(body.findings[0]).not.toHaveProperty("headlineMismatch");
+    await app.close();
+  });
+
+  it("finding with invalid strength 3 is rejected, never published", async () => {
+    const models = fakeModels({
+      findEvidence: vi.fn(async () => ({
+        genre: "news",
+        findings: [
+          {
+            type: "fear",
+            source: "body",
+            quote: "срочно бегите покупать",
+            explanation: "Искусственная срочность.",
+            strength: 3,
+            headlineMismatch: false,
+          },
+        ],
+      })),
+      classify: vi.fn(async () => ({
+        level: 0,
+        score: 0.1,
+        confidence: 0.9,
+        distribution: [0.9, 0.05, 0.03, 0.02],
+      })),
+    });
+    const app = buildTestApp({ models });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/analyze",
+      payload: { title: TITLE, body: BODY },
+    });
+    const body = expectMatchesOperationResponse(res, "/api/analyze", "post");
+    expect(body.findings).toEqual([]);
+    expect(body.rejectedFindings).toEqual([{ reason: "invalid_evidence" }]);
+    await app.close();
+  });
+
+  it("a finding without strength or with strength outside 1|2 fails the Finding contract", () => {
+    const validateFinding = makeValidator("Finding");
+    const base = {
+      type: "fear",
+      source: "body",
+      quote: "срочно бегите покупать",
+      explanation: "x",
+    };
+    expect(validateFinding({ ...base, strength: 1 })).toBe(true);
+    expect(validateFinding({ ...base, strength: 2 })).toBe(true);
+    expect(validateFinding(base)).toBe(false);
+    expect(validateFinding({ ...base, strength: 3 })).toBe(false);
+    expect(validateFinding({ ...base, strength: "2" })).toBe(false);
   });
 });
 

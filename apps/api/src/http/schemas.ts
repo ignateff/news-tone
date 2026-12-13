@@ -31,13 +31,14 @@ const findingsSchema = {
   type: "array",
   items: {
     type: "object",
-    required: ["type", "source", "quote", "explanation"],
+    required: ["type", "source", "quote", "explanation", "strength"],
     additionalProperties: false,
     properties: {
       type: { type: "string", enum: techniqueEnum },
       source: { type: "string", enum: ["title", "body"] },
       quote: { type: "string" },
       explanation: { type: "string" },
+      strength: { type: "integer", enum: [1, 2] },
     },
   },
 } as const;

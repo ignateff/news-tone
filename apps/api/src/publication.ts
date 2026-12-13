@@ -31,6 +31,7 @@ interface PublishedFinding {
   source: "title" | "body";
   quote: string;
   explanation: string;
+  strength: 1 | 2;
 }
 
 /**
@@ -106,6 +107,7 @@ function toPublished(findings: VerifiedFinding[]): PublishedFinding[] {
     source: f.source,
     quote: f.quote,
     explanation: f.explanation,
+    strength: f.strength,
   }));
 }
 

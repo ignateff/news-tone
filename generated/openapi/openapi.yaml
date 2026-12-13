@@ -168,6 +168,7 @@ components:
         - source
         - quote
         - explanation
+        - strength
       properties:
         type:
           $ref: '#/components/schemas/Technique'
@@ -177,6 +178,12 @@ components:
           type: string
         explanation:
           type: string
+        strength:
+          type: number
+          enum:
+            - 1
+            - 2
+          description: 'Сила отдельной находки: 1 — локальная формулировка; 2 — выраженный приём, заметно меняющий восприятие. Это не уровень желтизны и не вес по рубрике.'
       unevaluatedProperties:
         not: {}
     HealthResponse:

@@ -4,7 +4,13 @@ import { Accordion, Badge, Blockquote, Button, Group, Text, Title } from "@manti
 import { IconQuote } from "@tabler/icons-react";
 import { useState } from "react";
 import type { Finding } from "../../../../../generated/sdk/client";
-import { expandAllLabel, sourceLabel, techniqueIcon, techniqueLabel } from "./technique-icons";
+import {
+  expandAllLabel,
+  sourceLabel,
+  strengthLabel,
+  techniqueIcon,
+  techniqueLabel,
+} from "./technique-icons";
 import classes from "./FindingCard.module.css";
 
 /**
@@ -71,6 +77,17 @@ function FindingRow({ finding, value }: { finding: Finding; value: string }) {
         <span className={classes.name}>{techniqueLabel(finding.type)}</span>
         <Badge className={classes.tag} variant="light" color="gray" size="sm" tt="none" fw={510}>
           {sourceLabel(finding.source)}
+        </Badge>
+        <Badge
+          className={classes.strength}
+          data-strength={finding.strength}
+          variant={finding.strength === 2 ? "filled" : "light"}
+          color="gray"
+          size="sm"
+          tt="none"
+          fw={finding.strength === 2 ? 650 : 510}
+        >
+          {strengthLabel(finding.strength)}
         </Badge>
       </Accordion.Control>
       <Accordion.Panel>

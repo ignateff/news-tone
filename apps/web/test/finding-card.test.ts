@@ -4,6 +4,7 @@ import {
   expandAllLabel,
   fallbackTechniqueIcon,
   sourceLabel,
+  strengthLabel,
   techniqueIcon,
 } from "../src/app/_components/technique-icons";
 
@@ -50,6 +51,18 @@ describe("подпись источника цитаты", () => {
 
   it("неизвестное поле показывает как есть, а не пустую строку", () => {
     expect(sourceLabel("footer")).toBe("footer");
+  });
+});
+
+describe("подпись интенсивности находки", () => {
+  it("называет обе силы по-русски", () => {
+    expect(strengthLabel(1)).toBe("Лёгкая формулировка");
+    expect(strengthLabel(2)).toBe("Выраженный приём");
+  });
+
+  it("неизвестное значение показывает как есть, а не пустую строку", () => {
+    expect(strengthLabel(3)).toBe("3");
+    expect(strengthLabel(0)).toBe("0");
   });
 });
 

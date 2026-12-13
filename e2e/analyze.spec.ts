@@ -778,6 +778,12 @@ async function expectFindingsList(page: Page) {
   await expect(rows.nth(0)).toContainText("Заголовок");
   await expect(rows.nth(1)).toContainText("Нагнетание страха");
   await expect(rows.nth(1)).toContainText("Текст");
+  // KB-025: the standard material's findings are both light (strength 1).
+  for (const index of [0, 1]) {
+    const badge = rows.nth(index).locator('[data-strength="1"]');
+    await expect(badge).toContainText("Лёгкая формулировка");
+    await expect(badge).toBeVisible();
+  }
 }
 
 /** Analyses the standard e2e material and waits for both findings. */
@@ -886,6 +892,10 @@ test.describe("приёмы подачи", () => {
     await expect(clickbaitFinding(page).locator("blockquote")).toBeVisible();
     // The source badge stays on the row instead of pushing it wider.
     await expect(findingRows(page).nth(0)).toContainText("Заголовок");
+    // KB-025: the intensity badge is readable text on the narrow row too.
+    const strengthBadge = findingRows(page).nth(0).locator('[data-strength="1"]');
+    await expect(strengthBadge).toContainText("Лёгкая формулировка");
+    await expect(strengthBadge).toBeVisible();
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollWidth).toBeLessThanOrEqual(375);
     await page.screenshot({ path: "test-results/kb-020-findings-375.png", fullPage: true });
@@ -904,6 +914,10 @@ test.describe("приёмы подачи", () => {
     );
     // The name follows the scheme bridge instead of the static body ink.
     await expect(findingToggle(page, /Кликбейт/)).toHaveCSS("color", "rgb(217, 224, 239)");
+    // KB-025: intensity is text, so it is present in the dark scheme as well.
+    await expect(findingRows(page).nth(0).locator('[data-strength="1"]')).toContainText(
+      "Лёгкая формулировка",
+    );
     await page.screenshot({ path: "test-results/kb-020-findings-wide-dark.png", fullPage: true });
   });
 
@@ -953,13 +967,13 @@ test.describe("приёмы подачи", () => {
     // Seven findings: one per rubric technique plus a second clickbait. The
     // labels come from the rubric, so a renamed technique cannot drift.
     const mocked = [
-      { type: "clickbait", source: "title", quote: "ШОК: цены рухнули" },
-      { type: "fear", source: "body", quote: "срочно бегите покупать" },
-      { type: "labels", source: "body", quote: "эти бездельники из мэрии" },
-      { type: "conspiracy", source: "body", quote: "все всё знали, но молчали" },
-      { type: "false_dilemma", source: "body", quote: "или с нами, или против нас" },
-      { type: "anonymous_experts", source: "body", quote: "эксперты утверждают" },
-      { type: "clickbait", source: "body", quote: "то, о чём молчат" },
+      { type: "clickbait", source: "title", quote: "ШОК: цены рухнули", strength: 1 },
+      { type: "fear", source: "body", quote: "срочно бегите покупать", strength: 2 },
+      { type: "labels", source: "body", quote: "эти бездельники из мэрии", strength: 1 },
+      { type: "conspiracy", source: "body", quote: "все всё знали, но молчали", strength: 2 },
+      { type: "false_dilemma", source: "body", quote: "или с нами, или против нас", strength: 1 },
+      { type: "anonymous_experts", source: "body", quote: "эксперты утверждают", strength: 2 },
+      { type: "clickbait", source: "body", quote: "то, о чём молчат", strength: 2 },
     ] as const;
     await page.route("**/api/analyze", async (route) => {
       await route.fulfill({
@@ -998,6 +1012,11 @@ test.describe("приёмы подачи", () => {
     // The repeat of a technique is its own row, not a counter on the first one.
     await expect(rows.nth(6)).toContainText("Кликбейт");
     await expect(rows.nth(6)).toContainText("Текст");
+    // KB-025: the two clickbait rows differ by intensity text, not only colour.
+    await expect(rows.nth(0).locator('[data-strength="1"]')).toContainText("Лёгкая формулировка");
+    await expect(rows.nth(6).locator('[data-strength="2"]')).toContainText("Выраженный приём");
+    await expect(rows.nth(1).locator('[data-strength="2"]')).toContainText("Выраженный приём");
+    await expect(rows.nth(2).locator('[data-strength="1"]')).toContainText("Лёгкая формулировка");
     // Every technique carries its own icon: the row tile, not the quote mark.
     for (const [index, icon] of [
       "click",
@@ -1016,6 +1035,45 @@ test.describe("приёмы подачи", () => {
       await expect(rows.nth(index).locator("blockquote")).toBeVisible();
     }
     await page.screenshot({ path: "test-results/kb-020-findings-expanded.png", fullPage: true });
+  });
+
+  // KB-025: a single strong finding end-to-end — the real Jev adapter over
+  // the substituted transport agrees at level 2, and the row says «Выраженный
+  // приём» in text next to the source badge.
+  test("сильная находка: уровень умеренный и бейдж интенсивности 2", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/");
+    await titleField(page).fill(`${TITLE} Сильная находка (e2e)`);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+
+    await expect(levelVerdict(page)).toHaveText("Умеренная");
+    await expect(page.getByText("Модель: jev-1.14")).toBeVisible();
+    await expect(findingsCard(page).locator("[data-findings-count]")).toHaveText("1");
+    const row = findingRows(page).nth(0);
+    await expect(row).toContainText("Нагнетание страха");
+    await expect(row).toContainText("Текст");
+    const badge = row.locator('[data-strength="2"]');
+    await expect(badge).toContainText("Выраженный приём");
+    await expect(badge).toBeVisible();
+    await expect(row.locator('[data-strength="1"]')).toHaveCount(0);
+    await page.screenshot({ path: "test-results/kb-025-strong-finding.png", fullPage: true });
+  });
+
+  test("сильная находка на узком экране: бейдж виден, прокрутки нет", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/");
+    await titleField(page).fill(`${TITLE} Сильная находка (e2e)`);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+
+    await expect(levelVerdict(page)).toBeVisible();
+    const badge = findingRows(page).nth(0).locator('[data-strength="2"]');
+    await expect(badge).toContainText("Выраженный приём");
+    await expect(badge).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      375,
+    );
   });
 });
 

@@ -82,6 +82,23 @@
   letter-spacing: 0;
 }
 
+/* KB-025: the intensity badge sits next to the source one. Its text is the
+   encoding; strength 2 only gets a heavier weight and a filled variant —
+   never a level colour. It wraps below the name instead of widening the row. */
+.card .strength {
+  height: auto;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.card .strength[data-strength="2"] {
+  background: var(--mantine-color-dimmed);
+  color: var(--mantine-color-default);
+}
+
 .card .name {
   overflow-wrap: anywhere;
 }
@@ -187,9 +204,17 @@
   }
 }
 
+@media (max-width: 51.875em) {
+  .card .strength {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+}
+
 @media (max-width: 24.375em) {
   /* The badge loses its own line at 390px: name on top, source underneath, both
-     aligned with the tile, and the row tightens to a 10px grid. */
+     aligned with the tile, and the row tightens to a 10px grid. The intensity
+     badge joins that wrapped line instead of pushing the row past the viewport. */
   .card .control {
     gap: 10px;
   }
@@ -203,5 +228,14 @@
     margin-inline-start: 0;
     padding: 0;
     background: none;
+  }
+  .card .strength {
+    align-self: flex-start;
+    padding: 0;
+    background: none;
+  }
+  .card .strength[data-strength="2"] {
+    background: none;
+    color: var(--news-tone-text);
   }
 }

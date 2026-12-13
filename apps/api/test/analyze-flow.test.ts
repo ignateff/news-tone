@@ -45,6 +45,7 @@ describe("analyze() fallback ordering, timeouts and cancellation", () => {
     const models = baseModels();
     const out = await analyze(SAMPLE, models);
     expect(out.status).toBe("rated");
+    expect(out.findings).toEqual([expect.objectContaining({ type: "labels", strength: 1 })]);
     expect(out.classifier).toEqual({ model: "jev-1.14", fallback: false });
     // The adapter's numbers travel unchanged: the score is the provider's,
     // the distribution keeps rubric order, and neither is recomputed here.

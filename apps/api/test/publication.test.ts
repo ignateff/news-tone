@@ -195,3 +195,152 @@ describe("publishResult classifier metrics", () => {
     });
   }
 });
+
+/**
+ * KB-025: a verified finding's already-computed strength (1 | 2) is part of
+ * the published finding. It travels through every branch that publishes
+ * findings and never appears where no finding is published; the level and
+ * the reason are unchanged by carrying it.
+ */
+describe("publishResult carries finding strength", () => {
+  const strong = {
+    type: "fear",
+    source: "body",
+    quote: "срочно бегите покупать",
+    explanation: "Искусственная срочность.",
+    strength: 2,
+    headlineMismatch: false,
+  };
+  const light = {
+    type: "labels",
+    source: "body",
+    quote: "Это провал.",
+    explanation: "Оценка вместо факта.",
+    strength: 1,
+    headlineMismatch: false,
+  };
+  const sample = { title: "Заголовок", body: "Это провал. Власти: срочно бегите покупать." };
+
+  it("rated with the primary model keeps strength 2 and the level", () => {
+    const out = publishResult({
+      sample,
+      evidence: { genre: "news", findings: [strong] },
+      classifierLevel: 2,
+      classifierInfo: { model: "jev-1.14", fallback: false },
+      classifierMetrics: { score: 1.6, distribution: [0.05, 0.15, 0.7, 0.1], confidence: 0.9 },
+    });
+    expect(out.status).toBe("rated");
+    expect(out.level).toBe("medium");
+    expect(out.findings).toEqual([expect.objectContaining({ type: "fear", strength: 2 })]);
+    expect(out.findings[0]).not.toHaveProperty("headlineMismatch");
+  });
+
+  it("rated with the reserve model keeps strength 1", () => {
+    const out = publishResult({
+      sample,
+      evidence: { genre: "news", findings: [light] },
+      classifierLevel: 1,
+      classifierInfo: { model: "qwen3.8-flash", fallback: true },
+    });
+    expect(out.status).toBe("rated");
+    expect(out.level).toBe("low");
+    expect(out.findings).toEqual([expect.objectContaining({ type: "labels", strength: 1 })]);
+  });
+
+  it("headline-only keeps strength 1 while withholding the level", () => {
+    const out = publishResult({
+      sample: { title: "Это провал.", body: "  " },
+      evidence: {
+        genre: "news",
+        findings: [{ ...light, source: "title" }],
+      },
+      classifierLevel: null,
+      classifierInfo: null,
+    });
+    expect(out.status).toBe("headline-only");
+    expect(out.level).toBeNull();
+    expect(out.findings).toEqual([expect.objectContaining({ type: "labels", strength: 1 })]);
+  });
+
+  it("missing-classifier keeps strength", () => {
+    const out = publishResult({
+      sample,
+      evidence: { genre: "news", findings: [strong] },
+      classifierLevel: null,
+      classifierInfo: null,
+    });
+    expect(out.status).toBe("missing-classifier");
+    expect(out.reason).toBe("classifier-unavailable");
+    expect(out.findings).toEqual([expect.objectContaining({ type: "fear", strength: 2 })]);
+  });
+
+  it("level-mismatch keeps strength", () => {
+    const out = publishResult({
+      sample,
+      evidence: { genre: "news", findings: [strong] },
+      classifierLevel: 3,
+      classifierInfo: { model: "jev-1.14", fallback: false },
+    });
+    expect(out.status).toBe("unverified");
+    expect(out.reason).toBe("level-mismatch");
+    expect(out.findings).toEqual([expect.objectContaining({ type: "fear", strength: 2 })]);
+  });
+
+  it("agreement without provenance keeps strength while withholding", () => {
+    const out = publishResult({
+      sample,
+      evidence: { genre: "news", findings: [light] },
+      classifierLevel: 1,
+      classifierInfo: null,
+    });
+    expect(out.status).toBe("missing-classifier");
+    expect(out.reason).toBe("classifier-unavailable");
+    expect(out.findings).toEqual([expect.objectContaining({ type: "labels", strength: 1 })]);
+  });
+
+  it("excluded genre publishes no findings, so no strength appears", () => {
+    const out = publishResult({
+      sample,
+      evidence: { genre: "satire", findings: [light] },
+      classifierLevel: 1,
+      classifierInfo: { model: "jev-1.14", fallback: false },
+    });
+    expect(out.status).toBe("excluded");
+    expect(out.findings).toEqual([]);
+  });
+
+  it("evidence-unverified publishes no findings, so no strength appears", () => {
+    const out = publishResult({
+      sample,
+      evidence: {
+        genre: "news",
+        findings: [{ ...strong, quote: "этой цитаты нет в тексте" }],
+      },
+      classifierLevel: 2,
+      classifierInfo: { model: "jev-1.14", fallback: false },
+    });
+    expect(out.status).toBe("unverified");
+    expect(out.reason).toBe("evidence-unverified");
+    expect(out.findings).toEqual([]);
+  });
+
+  it("invalid strength from the model is rejected, never published", () => {
+    const out = publishResult({
+      sample,
+      evidence: {
+        genre: "news",
+        findings: [
+          { ...strong, strength: 3 },
+          { ...light, strength: "2" },
+        ],
+      },
+      classifierLevel: 2,
+      classifierInfo: { model: "jev-1.14", fallback: false },
+    });
+    expect(out.findings).toEqual([]);
+    expect(out.rejectedFindings).toEqual([
+      { reason: "invalid_evidence" },
+      { reason: "invalid_evidence" },
+    ]);
+  });
+});
