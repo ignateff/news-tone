@@ -167,6 +167,17 @@ describe("CSS variable mapping", () => {
     expect(providerVariables.light["--mantine-color-error"]).toBeUndefined();
   });
 
+  it("exposes the quote wash and the findings counter fill per scheme", () => {
+    const providerVariables = cssVariablesResolver(resolved);
+
+    // Prototype `--quote` and `--pale` differ per scheme, so both variables have
+    // to, unlike the layout variables Mantine derives from its ramps.
+    expect(providerVariables.light["--news-tone-quote"]).toBe(lightTokens.quote);
+    expect(providerVariables.dark["--news-tone-quote"]).toBe(darkTokens.quote);
+    expect(providerVariables.light["--news-tone-count-bg"]).toBe(lightTokens.accentPale);
+    expect(providerVariables.dark["--news-tone-count-bg"]).toBe(darkTokens.accentPale);
+  });
+
   it("exposes the verdict badge colours of both schemes", () => {
     const providerVariables = cssVariablesResolver(resolved);
 
@@ -276,6 +287,68 @@ describe("component defaults", () => {
     expect(vars.root["--ai-color"]).toBe("var(--news-tone-text)");
     expect(vars.root["--ai-hover"]).toBe("var(--mantine-color-default-hover)");
     expect(vars.root["--ai-hover-color"]).toBe("var(--mantine-color-anchor)");
+  });
+
+  it("gives the findings accordion the prototype heading level and structure", () => {
+    const accordion = resolved.components.Accordion;
+    expect(accordion?.defaultProps).toMatchObject({
+      variant: "default",
+      chevronPosition: "right",
+      chevronIconSize: 18,
+      order: 3,
+      transitionDuration: 180,
+    });
+
+    const styles = accordion?.styles as Record<string, Record<string, unknown>>;
+    // `.finding`: a row separator between findings only, none after the last.
+    expect(styles.item.borderBottom).toBe(0);
+    // `.toggle`: the padding and the name tone are the same at every width.
+    expect(styles.control).toMatchObject({
+      paddingInline: 0,
+      paddingBlock: 14,
+      color: "var(--news-tone-text)",
+      fontWeight: 625,
+      letterSpacing: "-0.02em",
+      textAlign: "left",
+    });
+    // Row height, name size and the 14px grid step across breakpoints, so they
+    // belong to `FindingCard.module.css`: an inline style would win over the
+    // media queries that have to change them.
+    expect(styles.control).not.toHaveProperty("minHeight");
+    expect(styles.control).not.toHaveProperty("fontSize");
+    expect(styles.label).toMatchObject({ display: "flex", alignItems: "center" });
+    expect(styles.label).not.toHaveProperty("gap");
+    expect(styles.icon.marginInlineEnd).toBe(14);
+    expect(styles.chevron).toMatchObject({ marginInlineStart: 14 });
+    // The chevron is dimmed until the row opens, and that flips in CSS.
+    expect(styles.chevron).not.toHaveProperty("color");
+    // `.explanation`: the 54px indent steps to 0 at 1050px while the closing
+    // 21px of air stays, so the whole panel padding belongs to the module.
+    expect(styles.content).toBeUndefined();
+  });
+
+  it("draws the quote on the quote token with the mark before the words", () => {
+    const blockquote = resolved.components.Blockquote;
+    expect(blockquote?.defaultProps).toMatchObject({ iconSize: 20, color: "blue" });
+
+    const vars = blockquote?.vars?.();
+    // One scheme-scoped wash for both of Mantine's blockquote variables.
+    expect(vars.root["--bq-bg-light"]).toBe("var(--news-tone-quote)");
+    expect(vars.root["--bq-bg-dark"]).toBe("var(--news-tone-quote)");
+    expect(vars.root["--bq-radius"]).toBe("var(--mantine-radius-md)");
+
+    const styles = blockquote?.styles as Record<string, Record<string, unknown>>;
+    expect(styles.root).toMatchObject({
+      border: 0,
+      display: "flex",
+      alignItems: "flex-start",
+      color: "var(--mantine-color-text)",
+    });
+    // Quote padding and size step down at 720px, so they live in the module.
+    expect(styles.root).not.toHaveProperty("fontSize");
+    expect(styles.root).not.toHaveProperty("padding");
+    // Mantine floats the icon over the card edge; the prototype inlines it.
+    expect(styles.icon).toMatchObject({ position: "static", marginTop: 2 });
   });
 
   it("applies the prototype tracking to headings", () => {

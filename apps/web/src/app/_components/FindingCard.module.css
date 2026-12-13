@@ -1,0 +1,204 @@
+/*
+ * Findings card — the prototype's `.findings` block (`.toggle`, `.tile`, `.tag`,
+ * `.chevron`, `blockquote` and `.explanation`, with their `@media` steps).
+ *
+ * The theme (`apps/web/src/app/theme.ts`) owns the tokens and the structure of
+ * the accordion and the quote. Everything the prototype steps across
+ * breakpoints lives here, because Mantine emits `styles` as an inline style and
+ * a media query cannot override an inline style.
+ *
+ * Every rule is written as `.card <slot>` on purpose: Mantine ships its slots as
+ * single-class selectors (`0,1,0`), so a two-class selector wins whichever of the
+ * two stylesheets the bundler emits first.
+ */
+
+.card {
+  min-width: 0;
+}
+
+/* `.findings .section-title { margin-bottom: 8px }` */
+.header {
+  margin-bottom: 8px;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* `.link`: a bare accent text button, not a filled Mantine one. */
+.card .expand {
+  flex: none;
+  padding: 0;
+  min-height: 34px;
+  height: auto;
+  color: var(--mantine-color-anchor);
+  font-size: 14px;
+  letter-spacing: 0;
+  background: transparent;
+}
+
+.card .expand:hover {
+  text-decoration: underline;
+  background: transparent;
+}
+
+/* `.toggle`: a 77px row of 17px names on a 14px grid. */
+.card .control {
+  min-height: 77px;
+  gap: 14px;
+  font-size: 17px;
+}
+
+.card .label {
+  min-width: 0;
+  gap: 12px;
+}
+
+/* `.tile`: the pale square that holds the technique icon. */
+.card .tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--news-tone-count-bg);
+  color: var(--mantine-color-anchor);
+}
+
+/* `.tag`: the source badge, quiet until the reader looks for it. */
+.card .tag {
+  margin-inline-start: auto;
+  height: auto;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.card .name {
+  overflow-wrap: anywhere;
+}
+
+/* `.chevron` and `[aria-expanded="true"] .chevron`: quiet until the row opens. */
+.card .chevron {
+  color: var(--mantine-color-dimmed);
+}
+
+.card [data-rotate] {
+  color: var(--mantine-color-anchor);
+}
+
+/* `.explanation`: the quote and the reason line up with the name and the row
+   closes with 21px of air. Mantine's own panel padding is not in the prototype. */
+.card .content {
+  padding: 0 0 21px 54px;
+}
+
+/* `blockquote`: 15px of quote on the wash, the mark before the words. */
+.card .quote {
+  margin: 0;
+  padding: 15px 18px;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.card .quoteIcon {
+  color: var(--mantine-color-anchor);
+  background: none;
+}
+
+.card .quoteText {
+  /* The quote is evidence: line breaks the server sent stay visible. */
+  white-space: pre-wrap;
+}
+
+/* `.explanation p` */
+.card .reason {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.009em;
+  color: var(--news-tone-text);
+}
+
+.card .note {
+  margin: 0;
+}
+
+@media (max-width: 65.625em) {
+  /* `.toggle { gap: 10px; font-size: 16px; min-height: 71px }` and a flush
+     explanation: the quote no longer has room for the 54px indent. */
+  .card .control {
+    min-height: 71px;
+    gap: 10px;
+    font-size: 16px;
+  }
+  .card .content {
+    padding-inline-start: 0;
+  }
+}
+
+@media (max-width: 51.875em) {
+  .card .control {
+    gap: 8px;
+    font-size: 15px;
+  }
+  .card .tile {
+    width: 32px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .card .tile svg {
+    width: 19px;
+    height: 19px;
+  }
+  .card .tag {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  .card .expand {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 45em) {
+  .card .control {
+    min-height: 68px;
+  }
+  .card .reason,
+  .card .quote {
+    font-size: 14px;
+  }
+  .card .quote {
+    padding: 12px;
+    gap: 9px;
+  }
+}
+
+@media (max-width: 24.375em) {
+  /* The badge loses its own line at 390px: name on top, source underneath, both
+     aligned with the tile, and the row tightens to a 10px grid. */
+  .card .control {
+    gap: 10px;
+  }
+  .card .label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .card .tag {
+    width: fit-content;
+    margin-inline-start: 0;
+    padding: 0;
+    background: none;
+  }
+}

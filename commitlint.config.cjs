@@ -17,6 +17,7 @@ module.exports = {
         "KB-017",
         "KB-018",
         "KB-019",
+        "KB-020",
       ],
     ],
     "scope-empty": [2, "never"],

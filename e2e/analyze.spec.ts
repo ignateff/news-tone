@@ -137,9 +137,9 @@ test.describe("форма разбора", () => {
     await page.getByRole("button", { name: "Разобрать" }).click();
     const received = await expectPrimaryJevResult(page, response);
     await privacy.check(received);
-    // Every confirmed technique is one chip above the findings, and the
-    // findings the server could not quote are counted out loud.
-    await expectTechniqueChips(page);
+    // Every confirmed technique is one row of the card, and the findings the
+    // server could not quote are counted out loud.
+    await expectFindingsList(page);
     await expect(page.locator(".rejected-note")).toContainText("Отсеяно находок");
     // Visual evidence for KB-011: the primary level without a reserve badge.
     await page.screenshot({ path: "test-results/kb-011-primary-wide.png", fullPage: true });
@@ -485,6 +485,12 @@ test.describe("форма разбора", () => {
     await expect(page.locator("blockquote", { hasText: "ШОК: цены рухнули" })).toBeVisible();
     await expect(page.getByText(/нужен текст новости/)).toBeVisible();
     await expect(levelVerdict(page)).toHaveCount(0);
+    // KB-020: a withheld result still lists what it found.
+    await expect(
+      findingsCard(page).getByRole("heading", { level: 2, name: "Приёмы подачи" }),
+    ).toBeVisible();
+    await expect(findingsCard(page).locator("[data-findings-count]")).toHaveText("1");
+    await expect(findingToggle(page, /Кликбейт/)).toHaveAttribute("aria-expanded", "true");
   });
 
   test("медленный разбор проходит через прокси, блокирует отправку и заменяется новым", async ({
@@ -741,21 +747,277 @@ test.describe("сообщения о квоте", () => {
   });
 });
 
-/** Chips precede the findings, name each technique and count its findings. */
-async function expectTechniqueChips(page: Page) {
-  const chips = page.locator(".chip");
-  // The e2e material yields one clickbait and one fear finding; equal counts
-  // fall back to rubric order, so clickbait comes first.
-  await expect(chips).toHaveCount(2);
-  await expect(chips.nth(0)).toContainText("Кликбейт");
-  await expect(chips.nth(1)).toContainText("Нагнетание страха");
-  for (const index of [0, 1]) {
-    await expect(chips.nth(index).locator(".chip-count")).toHaveText("1");
-  }
-  const chipsBox = await page.locator(".chips").boundingBox();
-  const findingBox = await clickbaitFinding(page).boundingBox();
-  expect(chipsBox!.y).toBeLessThan(findingBox!.y);
+/** The findings card of a rendered result (KB-020). */
+function findingsCard(page: Page) {
+  return page.locator('section.result [data-card="findings"]');
 }
+
+/** One row per confirmed finding, in the order the server returned them. */
+function findingRows(page: Page) {
+  return findingsCard(page).locator("article.finding");
+}
+
+/** The toggle of one finding: a real button inside a level-3 heading. */
+function findingToggle(page: Page, name: RegExp) {
+  return findingsCard(page).getByRole("button", { name });
+}
+
+/**
+ * The card names every confirmed technique over its verbatim quote and counts
+ * them; the findings the server could not quote stay out of the list and are
+ * counted in the footnote instead.
+ */
+async function expectFindingsList(page: Page) {
+  const card = findingsCard(page);
+  await expect(card.getByRole("heading", { level: 2, name: "Приёмы подачи" })).toBeVisible();
+  await expect(card.locator("[data-findings-count]")).toHaveText("2");
+  const rows = findingRows(page);
+  await expect(rows).toHaveCount(2);
+  // The e2e material yields one clickbait and one fear finding, in that order.
+  await expect(rows.nth(0)).toContainText("Кликбейт");
+  await expect(rows.nth(0)).toContainText("Заголовок");
+  await expect(rows.nth(1)).toContainText("Нагнетание страха");
+  await expect(rows.nth(1)).toContainText("Текст");
+}
+
+/** Analyses the standard e2e material and waits for both findings. */
+async function analyzeStandardNews(page: Page) {
+  await titleField(page).fill(TITLE);
+  await bodyField(page).fill(BODY);
+  await page.getByRole("button", { name: "Разобрать" }).click();
+  await expectFindingsList(page);
+}
+
+/*
+ * KB-020: the confirmed findings are disclosures, not a wall of quotes. Each
+ * row opens on its own, the first one is open after every analysis, and the
+ * whole list can be opened or closed from the card header — with the state
+ * exposed to assistive technology rather than drawn only with colour.
+ */
+test.describe("приёмы подачи", () => {
+  test("первая находка открыта, остальные свёрнуты и связаны со своими панелями", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await analyzeStandardNews(page);
+
+    const clickbait = findingToggle(page, /Кликбейт/);
+    const fear = findingToggle(page, /Нагнетание страха/);
+    // Both toggles are real buttons inside headings, so the list is navigable
+    // by heading and operable from the keyboard.
+    await expect(page.getByRole("heading", { level: 3, name: /Кликбейт/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: /Нагнетание страха/ })).toBeVisible();
+
+    await expect(clickbait).toHaveAttribute("aria-expanded", "true");
+    await expect(fear).toHaveAttribute("aria-expanded", "false");
+    // The first row carries the whole evidence: quote plus reason.
+    await expect(clickbaitFinding(page).locator("blockquote")).toContainText(TITLE);
+    await expect(clickbaitFinding(page).getByText(EXPLANATION)).toBeVisible();
+    // The closed row keeps its quote out of sight.
+    await expect(findingRows(page).nth(1).locator("blockquote")).toBeHidden();
+
+    // `aria-controls` points at the region the toggle owns.
+    const controls = await clickbait.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    const panel = page.locator(`[id="${controls}"]`);
+    await expect(panel).toHaveAttribute("role", "region");
+    const controlId = await clickbait.getAttribute("id");
+    expect(controlId).toBeTruthy();
+    await expect(panel).toHaveAttribute("aria-labelledby", controlId!);
+
+    // Each technique has its own icon, and the icon is decoration only.
+    await expect(findingRows(page).nth(0).locator("svg.tabler-icon-click")).toHaveCount(1);
+    await expect(findingRows(page).nth(1).locator("svg.tabler-icon-alert-triangle")).toHaveCount(1);
+    await expect(findingRows(page).nth(0).locator('[aria-hidden="true"] svg')).toHaveCount(1);
+
+    await page.screenshot({ path: "test-results/kb-020-findings-wide.png", fullPage: true });
+  });
+
+  test("«Развернуть все» раскрывает и снова сворачивает весь список", async ({ page }) => {
+    await page.goto("/");
+    await analyzeStandardNews(page);
+
+    const expandAll = findingsCard(page).getByRole("button", { name: "Развернуть все" });
+    await expandAll.click();
+    await expect(findingToggle(page, /Кликбейт/)).toHaveAttribute("aria-expanded", "true");
+    await expect(findingToggle(page, /Нагнетание страха/)).toHaveAttribute("aria-expanded", "true");
+    await expect(findingRows(page).nth(1).locator("blockquote")).toBeVisible();
+
+    // The label follows the state it would produce next.
+    const collapseAll = findingsCard(page).getByRole("button", { name: "Свернуть все" });
+    await collapseAll.click();
+    await expect(findingToggle(page, /Кликбейт/)).toHaveAttribute("aria-expanded", "false");
+    await expect(findingToggle(page, /Нагнетание страха/)).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(page.locator("blockquote", { hasText: TITLE })).toBeHidden();
+    await expect(findingsCard(page).getByRole("button", { name: "Развернуть все" })).toBeVisible();
+
+    // A single row has nothing to expand, so the control is not rendered.
+    await page.getByRole("button", { name: "Редактировать новость" }).click();
+    await titleField(page).fill(`${TITLE} Нейтрально (e2e)`);
+    await bodyField(page).fill("Город опубликовал обычный отчёт о ремонте дорог.");
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.getByText("Приёмы не выявлены")).toBeVisible();
+    await expect(findingsCard(page).getByRole("button", { name: /Развернуть все/ })).toHaveCount(0);
+    await page.screenshot({ path: "test-results/kb-020-findings-empty.png", fullPage: true });
+  });
+
+  test("клавиатура: Enter и Space переключают находку без мыши", async ({ page }) => {
+    await page.goto("/");
+    await analyzeStandardNews(page);
+
+    const fear = findingToggle(page, /Нагнетание страха/);
+    await fear.focus();
+    await page.keyboard.press("Enter");
+    await expect(fear).toHaveAttribute("aria-expanded", "true");
+    await expect(fear).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(fear).toHaveAttribute("aria-expanded", "false");
+    await expect(fear).toBeFocused();
+  });
+
+  test("узкий экран: находки читаются без горизонтальной прокрутки", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/");
+    await analyzeStandardNews(page);
+    await expect(findingToggle(page, /Кликбейт/)).toHaveAttribute("aria-expanded", "true");
+    await expect(clickbaitFinding(page).locator("blockquote")).toBeVisible();
+    // The source badge stays on the row instead of pushing it wider.
+    await expect(findingRows(page).nth(0)).toContainText("Заголовок");
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scrollWidth).toBeLessThanOrEqual(375);
+    await page.screenshot({ path: "test-results/kb-020-findings-375.png", fullPage: true });
+  });
+
+  test("тёмная схема: цитата и счётчик берут цвета из темы", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Тёмная тема" }).click();
+    await analyzeStandardNews(page);
+
+    // Dark pair of the quote wash (`#222f4a`), not the light one.
+    await expect(clickbaitFinding(page).locator("blockquote")).toHaveCSS(
+      "background-color",
+      "rgb(34, 47, 74)",
+    );
+    // The name follows the scheme bridge instead of the static body ink.
+    await expect(findingToggle(page, /Кликбейт/)).toHaveCSS("color", "rgb(217, 224, 239)");
+    await page.screenshot({ path: "test-results/kb-020-findings-wide-dark.png", fullPage: true });
+  });
+
+  test("цитаты дословны и без выдуманной подсветки", async ({ page }) => {
+    await page.goto("/");
+    const pending = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/analyze",
+    );
+    await analyzeStandardNews(page);
+    const payload = (await (await pending).json()) as {
+      findings: { type: string; quote: string }[];
+    };
+
+    // The API says nothing about which words to highlight, so the card must
+    // not invent any markup: the quote is rendered as plain text.
+    await expect(findingsCard(page).locator("mark")).toHaveCount(0);
+    const quotes = await findingRows(page).evaluateAll((rows) =>
+      rows.map((row) => row.querySelector("blockquote")?.textContent ?? null),
+    );
+    expect(payload.findings.map((finding) => finding.quote)).toEqual(
+      quotes.filter((quote) => quote !== null),
+    );
+  });
+
+  test("новый разбор снова открывает только первую находку", async ({ page }) => {
+    await page.goto("/");
+    await analyzeStandardNews(page);
+    await findingsCard(page).getByRole("button", { name: "Развернуть все" }).click();
+    await expect(findingToggle(page, /Нагнетание страха/)).toHaveAttribute("aria-expanded", "true");
+
+    // A withheld result with findings keeps the card, and the accordion starts
+    // over: the open rows belong to the material that was read.
+    await page.getByRole("button", { name: "Редактировать новость" }).click();
+    await titleField(page).fill(`${TITLE} Расхождение (e2e)`);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+    await expect(page.getByText(/независимые оценки расходятся/)).toBeVisible();
+    await expectFindingsList(page);
+    await expect(findingToggle(page, /Кликбейт/)).toHaveAttribute("aria-expanded", "true");
+    await expect(findingToggle(page, /Нагнетание страха/)).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  test("все шесть приёмов и повторный приём — отдельные строки", async ({ page }) => {
+    // Seven findings: one per rubric technique plus a second clickbait. The
+    // labels come from the rubric, so a renamed technique cannot drift.
+    const mocked = [
+      { type: "clickbait", source: "title", quote: "ШОК: цены рухнули" },
+      { type: "fear", source: "body", quote: "срочно бегите покупать" },
+      { type: "labels", source: "body", quote: "эти бездельники из мэрии" },
+      { type: "conspiracy", source: "body", quote: "все всё знали, но молчали" },
+      { type: "false_dilemma", source: "body", quote: "или с нами, или против нас" },
+      { type: "anonymous_experts", source: "body", quote: "эксперты утверждают" },
+      { type: "clickbait", source: "body", quote: "то, о чём молчат" },
+    ] as const;
+    await page.route("**/api/analyze", async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          status: "rated",
+          level: "medium",
+          classifier: { model: "jev-1.14", fallback: false },
+          reason: null,
+          metrics: { score: 1.5, confidence: 0.8, distribution: [0.05, 0.2, 0.6, 0.15] },
+          findings: mocked.map((finding) => ({ ...finding, explanation: "Пояснение приёма." })),
+          rejectedFindings: [],
+        }),
+      });
+    });
+
+    await page.goto("/");
+    await titleField(page).fill(TITLE);
+    await bodyField(page).fill(BODY);
+    await page.getByRole("button", { name: "Разобрать" }).click();
+
+    const rows = findingRows(page);
+    await expect(rows).toHaveCount(7);
+    await expect(findingsCard(page).locator("[data-findings-count]")).toHaveText("7");
+    await expect(rows.nth(0)).toContainText("Кликбейт");
+    for (const [index, label] of [
+      "Нагнетание страха",
+      "Навешивание ярлыков",
+      "Намёк на заговор без обоснования",
+      "Ложная дилемма",
+      "Ссылка на неназванных экспертов",
+    ].entries()) {
+      await expect(rows.nth(index + 1)).toContainText(label);
+    }
+    // The repeat of a technique is its own row, not a counter on the first one.
+    await expect(rows.nth(6)).toContainText("Кликбейт");
+    await expect(rows.nth(6)).toContainText("Текст");
+    // Every technique carries its own icon: the row tile, not the quote mark.
+    for (const [index, icon] of [
+      "click",
+      "alert-triangle",
+      "tag",
+      "eye-off",
+      "scale",
+      "user-question",
+      "click",
+    ].entries()) {
+      await expect(rows.nth(index).locator(`svg.tabler-icon-${icon}`)).toHaveCount(1);
+    }
+
+    await findingsCard(page).getByRole("button", { name: "Развернуть все" }).click();
+    for (const index of [0, 3, 6]) {
+      await expect(rows.nth(index).locator("blockquote")).toBeVisible();
+    }
+    await page.screenshot({ path: "test-results/kb-020-findings-expanded.png", fullPage: true });
+  });
+});
 
 // The field-clear × buttons come from KB-015; the form-wide clear still asks
 // first, now in a Mantine `Modal`, and then resets everything.

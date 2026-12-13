@@ -1,11 +1,10 @@
-import { Badge, Group, Paper, Text, Title } from "@mantine/core";
-import { levels, rubric, LEVEL_IDS } from "@news-tone/shared";
+import { Badge, Paper, Text, Title } from "@mantine/core";
+import { levels, LEVEL_IDS } from "@news-tone/shared";
 import { IconCpu, IconFileText } from "@tabler/icons-react";
 import type {
   NoLevelReason,
   RatedAnalyzeResult,
   WithheldAnalyzeResult,
-  Finding,
   JevMetrics,
   Level,
 } from "../../../../../generated/sdk/client";
@@ -16,63 +15,15 @@ import {
   position,
   toPercentages,
 } from "./gaugeScale";
+import { FindingCard } from "./FindingCard";
 import { YellowToneGauge } from "./YellowToneGauge";
 import gaugeClasses from "./YellowToneGauge.module.css";
 
 /** Published level with provenance, or a withheld level with its reason. */
 export type AnalyzeResult = RatedAnalyzeResult | WithheldAnalyzeResult;
 
-function techniqueLabel(type: string): string {
-  return rubric.techniques[type]?.label ?? type;
-}
-
 function levelLabel(level: Level): string {
   return levels[levelIndex(level)]?.label ?? level;
-}
-
-interface TechniqueTally {
-  type: string;
-  label: string;
-  count: number;
-}
-
-/**
- * Confirmed techniques with their confirmed-finding counts. Ordering is by
- * count and then by rubric order; the server publishes no per-finding
- * strength, so chip colour never pretends to encode one.
- */
-function tallyTechniques(findings: readonly Finding[]): TechniqueTally[] {
-  const rubricOrder = Object.keys(rubric.techniques);
-  const counts = new Map<string, number>();
-  for (const finding of findings) {
-    counts.set(finding.type, (counts.get(finding.type) ?? 0) + 1);
-  }
-  // The array is built just above, so sorting it in place is contained.
-  return (
-    [...counts.entries()]
-      .map(([type, count]) => ({ type, label: techniqueLabel(type), count }))
-      // oxlint-disable-next-line unicorn/no-array-sort
-      .sort((a: TechniqueTally, b: TechniqueTally) => {
-        if (b.count !== a.count) return b.count - a.count;
-        const rank = rubricOrder.indexOf(a.type) - rubricOrder.indexOf(b.type);
-        return rank !== 0 ? rank : a.type.localeCompare(b.type);
-      })
-  );
-}
-
-/** Chips of the confirmed techniques, one per technique with its count. */
-function TechniqueSummary({ findings }: { findings: readonly Finding[] }) {
-  if (findings.length === 0) return <p className="no-findings">Приёмы не выявлены</p>;
-  return (
-    <ul className="chips">
-      {tallyTechniques(findings).map((tally) => (
-        <li className="chip" key={tally.type} data-technique={tally.type}>
-          <span className="chip-label">{tally.label}</span>
-          <span className="chip-count">{tally.count}</span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /**
@@ -190,7 +141,7 @@ function WithheldCard({ reason }: { reason: NoLevelReason }) {
 
 /**
  * The result of an analysis: the yellowish-tone card in the narrow left column
- * and the findings in the wide right one. The cards are Mantine `Paper`
+ * and the findings card in the wide right one. The cards are Mantine `Paper`
  * surfaces — the grid that places them lives in `globals.css`, which is the one
  * stylesheet that can express the prototype's media queries.
  */
@@ -213,37 +164,16 @@ export function AnalysisResult({ result }: { result: AnalyzeResult }) {
         )}
       </Paper>
 
-      <Paper className="findings" data-card="findings">
-        <Group justify="space-between" align="center" gap="sm" mb="xs">
-          <Title order={2}>
-            Приёмы подачи
-            <span className="count" data-findings-count>
-              {findings.length}
-            </span>
-          </Title>
-        </Group>
-
-        {result.level !== null || hasFindings ? <TechniqueSummary findings={findings} /> : null}
-
-        {hasFindings
-          ? findings.map((finding, i) => (
-              <article className="finding" key={i}>
-                <div>
-                  <span className="tech">{techniqueLabel(finding.type)}</span>
-                  <span className="src">{finding.source === "title" ? "Заголовок" : "Текст"}</span>
-                </div>
-                <blockquote>{finding.quote}</blockquote>
-                <p>{finding.explanation}</p>
-              </article>
-            ))
-          : null}
-
-        {result.rejectedFindings.length > 0 ? (
-          <p className="rejected-note">
-            Отсеяно находок без дословной цитаты: {result.rejectedFindings.length}
-          </p>
-        ) : null}
-      </Paper>
+      {/*
+        The findings card exists where there is something to say: a published
+        level always reports its findings (an empty list is an answer), a
+        withheld one only repeats what the gauge card above already says.
+      */}
+      {result.level !== null || hasFindings ? (
+        <Paper className="findings" data-card="findings">
+          <FindingCard findings={findings} rejectedCount={result.rejectedFindings.length} />
+        </Paper>
+      ) : null}
     </section>
   );
 }

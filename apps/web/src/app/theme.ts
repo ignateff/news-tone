@@ -235,6 +235,47 @@ export const theme = createTheme({
    * steps (12px/16px/20px/32px).
    */
   components: {
+    /*
+     * `.finding .toggle` and the finding row around it. The row is a real
+     * heading (`order: 3`), so the list is navigable by headings and the
+     * browser gives the toggle button its own text from the label.
+     *
+     * Only scheme and structure live here. Anything the prototype steps across
+     * breakpoints — row height, name size, the 14px grid, the 54px explanation
+     * indent — lives in `_components/FindingCard.module.css`: `styles` is
+     * emitted as an inline style, and no media query beats an inline style.
+     */
+    Accordion: {
+      defaultProps: {
+        variant: "default",
+        chevronPosition: "right",
+        chevronIconSize: 18,
+        order: 3,
+        /* The prototype rotates the chevron for 0.18s. */
+        transitionDuration: 180,
+      },
+      styles: {
+        item: { borderBottom: 0 },
+        control: {
+          paddingInline: 0,
+          paddingBlock: 14,
+          /* The prototype names inherit the body tone, not Mantine's `bright`. */
+          color: "var(--news-tone-text)",
+          fontWeight: 625,
+          letterSpacing: "-0.02em",
+          textAlign: "left",
+        },
+        label: {
+          /* Name and source badge share one line; the chevron closes the row. */
+          display: "flex",
+          alignItems: "center",
+          overflow: "visible",
+          paddingBlock: 0,
+        },
+        icon: { marginInlineEnd: 14 },
+        chevron: { marginInlineStart: 14 },
+      },
+    },
     ActionIcon: {
       defaultProps: { variant: "subtle", color: "gray", radius: "sm", size: 38 },
       /*
@@ -253,6 +294,38 @@ export const theme = createTheme({
     },
     Badge: {
       defaultProps: { radius: "xl", fw: 600, tt: "none" },
+    },
+    /*
+     * Prototype `blockquote`: the quote mark sits inline before the quoted
+     * words on the `--quote` wash — Mantine's default floats it in the corner
+     * over the card background, which the prototype layout has no room for.
+     */
+    Blockquote: {
+      defaultProps: { iconSize: 20, color: "blue" },
+      vars: () => ({
+        root: {
+          /* One variable for both schemes: the theme scopes its value. */
+          "--bq-bg-light": "var(--news-tone-quote)",
+          "--bq-bg-dark": "var(--news-tone-quote)",
+          "--bq-radius": "var(--mantine-radius-md)",
+        },
+      }),
+      styles: {
+        root: {
+          border: 0,
+          display: "flex",
+          alignItems: "flex-start",
+          color: "var(--mantine-color-text)",
+          overflowWrap: "anywhere",
+        },
+        icon: {
+          position: "static",
+          flex: "0 0 auto",
+          marginTop: 2,
+          background: "none",
+          color: "var(--mantine-color-anchor)",
+        },
+      },
     },
     Button: {
       defaultProps: { radius: "md", fw: 600 },
@@ -347,6 +420,11 @@ function badgeVariables(scheme: "light" | "dark"): Record<string, string> {
  *   points at `--ink` instead, so header controls use this variable.
  * - `--news-tone-level-<level>-badge-text` / `-badge-bg` are the verdict badge
  *   pairs from `levelBadgeTokens`.
+ * - `--news-tone-quote` is the prototype's `--quote` wash (`#f3f7ff` in light,
+ *   `#222f4a` in dark). Mantine's blockquote reads one variable per scheme, so
+ *   pointing both at this one keeps the wash in a single place.
+ * - `--news-tone-count-bg` is the prototype's `--pale` (`--accentPale`), the
+ *   fill of the findings counter next to the card title.
  * - `--mantine-color-error` defaults to shade 8 in the dark scheme, which would
  *   make error text nearly invisible; the prototype's dark `--red` lives on
  *   shade 4 of the alert ramp.
@@ -358,10 +436,14 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: {
     "--news-tone-text": lightTokens.text,
+    "--news-tone-quote": lightTokens.quote,
+    "--news-tone-count-bg": lightTokens.accentPale,
     ...badgeVariables("light"),
   },
   dark: {
     "--news-tone-text": darkTokens.text,
+    "--news-tone-quote": darkTokens.quote,
+    "--news-tone-count-bg": darkTokens.accentPale,
     ...badgeVariables("dark"),
     "--mantine-color-error": "var(--mantine-color-red-4)",
   },

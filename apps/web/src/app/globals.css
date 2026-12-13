@@ -65,17 +65,23 @@ h1 {
 }
 .count {
   display: inline-block;
-  margin-left: 8px;
   padding: 2px 6px;
   border-radius: 9px;
-  background: var(--mantine-color-blue-light);
-  color: var(--mantine-color-blue-light-color);
+  /* Prototype `--pale` on `--blue`, both from the theme's scheme variables. */
+  background: var(--news-tone-count-bg);
+  color: var(--mantine-color-anchor);
   font-size: 14px;
   font-weight: 650;
   min-width: 27px;
   text-align: center;
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 24.375em) {
+  .count {
+    min-width: 21px;
+    font-size: 12px;
+  }
 }
 @media (min-width: 51.875em) and (max-height: 930px) {
   .result .meter,
@@ -131,64 +137,21 @@ h1 {
   }
 }
 
-/* Aggregated technique chips with confirmed-finding counts. Colour carries no
-   intensity: the server publishes no per-finding strength. */
+/* The findings card draws every row itself (Mantine Accordion, see
+   `_components/FindingCard.module.css`); the global hooks below are the parts
+   the prototype expresses over the whole list. */
 .no-findings {
-  margin: 0 0 1rem;
+  /* `.empty`: the answer «nothing found» deserves the room, not a shrug. */
+  margin: 0;
+  padding: 42px 0;
   color: var(--mantine-color-dimmed);
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0 0 1rem;
-  padding: 0;
-  list-style: none;
-}
-.chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.35rem;
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: 999px;
-  background: var(--mantine-color-default-hover);
-  color: var(--news-tone-text);
-  font-size: 0.9rem;
-}
-.chip-count {
-  color: var(--mantine-color-dimmed);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 .finding {
+  overflow-wrap: anywhere;
+}
+/* `.finding + .finding`: one hairline between findings, none around the list. */
+.finding + .finding {
   border-top: 1px solid var(--mantine-color-default-border);
-  padding: 0.9rem 0;
-  overflow-wrap: anywhere;
-}
-.finding:first-of-type {
-  border-top: 0;
-}
-.finding .tech {
-  font-weight: 700;
-}
-.finding .src {
-  color: var(--mantine-color-dimmed);
-  font-size: 0.85rem;
-  margin-left: 0.5rem;
-}
-.finding blockquote {
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
-  /* The prototype quotes on `--quote`; `default-hover` is the scheme-aware
-     equivalent Mantine already defines for both themes. */
-  background: var(--mantine-color-default-hover);
-  border-radius: 0.5rem;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.finding p {
-  margin: 0.4rem 0 0;
 }
 .rejected-note {
   color: var(--mantine-color-dimmed);
