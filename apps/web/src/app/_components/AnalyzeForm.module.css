@@ -1,0 +1,59 @@
+/*
+ * The two controls of the form, measured against the approved prototype.
+ *
+ * Mantine draws a `md` textarea from its own padding scale and a `md` button at
+ * 42px / 16px, while the prototype's `.primary` is 44px tall and sets 15px, and
+ * its `textarea` keeps 14px above and below the text (10px under 720px). Those
+ * numbers belong to this form only: buttons and fields elsewhere in the
+ * application keep Mantine's sizes, so they live here rather than in the theme.
+ *
+ * The inline padding of the prototype's textarea is not copied: it reserves
+ * 52px on the right for the counter it keeps inside the field, while this form
+ * carries the counter in the field description and the clear control in
+ * Mantine's `rightSection`.
+ *
+ * Under 720px the prototype stops letting the fields size themselves and fixes
+ * them at `#headline { height: 118px }` / `#bodyText { height: 198px }`: a phone
+ * gets a shorter padding per line but a field tall enough to hold a real
+ * headline. `min-height` states the same floor here; a textarea without
+ * `autosize` does not grow past it.
+ */
+
+.field {
+  padding-block: 14px;
+  /* Both from the prototype's textarea: the taller line it sets, and the
+     minimum it keeps. Two 24.8px rows plus the padding and the frame come to
+     82px, so the minimum is what the approved field is drawn at. */
+  line-height: 1.55;
+  min-height: 82px;
+}
+
+.submit {
+  min-height: 44px;
+  padding-inline: 19px;
+  font-size: 15px;
+}
+
+@media (max-width: 45em) {
+  .field {
+    padding-block: 10px;
+    /* The prototype tightens the field's leading under 720px: `line-height: 1.45`. */
+    line-height: 1.45;
+  }
+
+  .titleField {
+    min-height: 118px;
+  }
+
+  .bodyField {
+    min-height: 198px;
+  }
+
+  .submit {
+    /* Mantine draws a `md` button at 42px; the prototype's narrow button is 40. */
+    min-height: 40px;
+    height: 40px;
+    padding-inline: 13px;
+    font-size: 14px;
+  }
+}

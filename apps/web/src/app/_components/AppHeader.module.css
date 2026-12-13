@@ -71,14 +71,24 @@
   flex: none;
 }
 
-/* The prototype shrinks the bar and hides the guide label on narrow screens. */
+/* The prototype's narrow header (720px): a shorter bar, a smaller brand, and
+   the guide reduced to its icon. The accessible name survives the hidden label
+   because it comes from `aria-label`, not from the visible text. */
 @media (max-width: 45em) {
   .bar {
     height: 60px;
   }
-}
 
-@media (max-width: 24.375em) {
+  .brand {
+    font-size: 20px;
+    gap: 7px;
+  }
+
+  .mark {
+    width: 30px;
+    height: 30px;
+  }
+
   .help {
     width: 35px;
     gap: 0;

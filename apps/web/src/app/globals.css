@@ -1,5 +1,7 @@
 :root {
-  color-scheme: light;
+  /* The colour scheme (and with it the browser's own `color-scheme`) is
+     Mantine's: `ColorSchemeScript` sets `data-mantine-color-scheme` before the
+     first paint, so the page never flashes the wrong scheme. */
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Panel radius consumed by the Mantine theme (`theme.radius.round`). The
      theme cannot express media queries, so the responsive step lives here. */
@@ -15,24 +17,104 @@
 }
 body {
   margin: 0;
-  background: #f6f6f4;
-  color: #1a1a18;
+  /* The prototype's page pair: `--bg` tinted one step away from the cards in
+     the light scheme, deep navy in the dark one. Mantine's own
+     `--mantine-color-body` is plain white in light, which loses the cards'
+     edge, and its `--mantine-color-text` points at `--ink` in both schemes, so
+     the document paints itself from the theme's scheme variables instead. */
+  background: var(--news-tone-bg);
+  color: var(--news-tone-ink);
   /* Prototype tracking; it has no slot in the Mantine theme. */
   letter-spacing: -0.012em;
 }
-/* The page width comes from the Mantine `Container` (`theme.breakpoints`), so
-   the result grid has room for its two columns; only the vertical rhythm stays
-   here. */
+/*
+ * Page width — the prototype's `.wrap`, not the `Container`'s fixed
+ * `--container-size`: the mock sizes the column as a share of the viewport and
+ * caps the reading measure on phones. The element qualifier outranks Mantine's
+ * own single-class rule whatever order the bundler emits, and both container
+ * users (the header bar and the page) take the same measure, exactly as
+ * `header .wrap` and `main > .wrap` pair up in the prototype.
+ */
+div.mantine-Container-root {
+  width: min(1140px, 91%);
+  max-width: none;
+  padding-inline: 0;
+}
+@media (max-width: 65.625em) {
+  div.mantine-Container-root {
+    width: 94%;
+  }
+}
+@media (max-width: 45em) {
+  div.mantine-Container-root {
+    width: calc(100% - 32px);
+    max-width: 550px;
+  }
+}
+/* The prototype's `.page-title` owns the air around the heading (34px above,
+   22px below), so the page carries the top of that rhythm and the heading
+   itself carries none of it. */
 main {
-  padding: 1.5rem 0 3rem;
+  padding: 34px 0 3rem;
 }
 h1 {
-  font-size: 1.6rem;
-  margin: 0 0 0.5rem;
+  /* `page.tsx` draws a plain `<h1>`, so the heading scale of the theme
+     (`headings.sizes.h1`: clamp(30px, 3vw, 38px), 1.18, 720) is read through
+     the variables Mantine publishes for it. */
+  font-size: var(--mantine-h1-font-size);
+  font-weight: var(--mantine-h1-font-weight);
+  line-height: var(--mantine-h1-line-height);
+  letter-spacing: -0.043em;
+  margin: 0;
 }
 .lead {
-  color: #44443f;
-  margin: 0 0 1.5rem;
+  /* The prototype's sub-heading line: `--secondary` in both schemes. */
+  margin: 7px 0 22px;
+  font-size: 15px;
+  color: var(--mantine-color-dimmed);
+}
+/*
+ * The prototype's heading steps: h2 19px below 1050px and 17px below 720px, h1
+ * 24px below 720px and 21px below 390px on top of its own clamp. The h1 steps
+ * move with the `.page-title` margins, which shrink on the same widths.
+ *
+ * `html:root` and not `:root`: Mantine writes the theme's heading scale into a
+ * `<style>` element of its own, so its `:root` declaration would outrank a plain
+ * one from a static stylesheet that the bundler emits first.
+ */
+@media (max-width: 65.625em) {
+  html:root {
+    --mantine-h2-font-size: 19px;
+  }
+}
+@media (max-width: 51.875em) {
+  main {
+    padding-top: 24px;
+  }
+  .lead {
+    margin-bottom: 18px;
+  }
+}
+@media (max-width: 45em) {
+  html:root {
+    --mantine-h1-font-size: 24px;
+    --mantine-h2-font-size: 17px;
+  }
+  main {
+    padding-top: 20px;
+  }
+  .lead {
+    margin-bottom: 16px;
+  }
+}
+@media (max-width: 24.375em) {
+  html:root {
+    --mantine-h1-font-size: 21px;
+  }
+  .lead {
+    /* `.editor .page-title p { font-size: 14px }` */
+    font-size: 14px;
+  }
 }
 
 /*
@@ -56,8 +138,9 @@ h1 {
 .result .findings {
   padding: 26px 28px 0;
 }
+/* `.findings { padding-bottom: 8px }`: the list closes just above the card edge. */
 .result .findings {
-  padding-bottom: 12px;
+  padding-bottom: 8px;
 }
 .result .meter {
   position: sticky;
@@ -96,10 +179,7 @@ h1 {
   }
   .result .meter,
   .result .findings {
-    padding: 20px 20px 0;
-  }
-  .result .findings {
-    padding-bottom: 10px;
+    padding: 20px 20px 4px;
   }
 }
 @media (max-width: 51.875em) {
@@ -109,10 +189,7 @@ h1 {
   }
   .result .meter,
   .result .findings {
-    padding: 16px 14px 0;
-  }
-  .result .findings {
-    padding-bottom: 8px;
+    padding: 16px 14px 4px;
   }
 }
 @media (max-width: 45em) {
@@ -124,10 +201,7 @@ h1 {
   .result .meter,
   .result .findings {
     position: static;
-    padding: 16px 18px 0;
-  }
-  .result .findings {
-    padding-bottom: 8px;
+    padding: 16px 18px 4px;
   }
 }
 @media (max-width: 24.375em) {

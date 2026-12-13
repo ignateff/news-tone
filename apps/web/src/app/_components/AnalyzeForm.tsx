@@ -14,6 +14,7 @@ import {
 } from "@mantine/core";
 import { IconAlertTriangle, IconInfoCircle, IconTrash, IconX } from "@tabler/icons-react";
 import { apiAnalyze } from "../../../../../generated/sdk/client";
+import formClasses from "./AnalyzeForm.module.css";
 import { AnalysisResult, type AnalyzeResult } from "./AnalysisResult";
 import { SourceCard } from "./SourceCard";
 import {
@@ -59,18 +60,13 @@ const signs: Record<Intl.LDMLPluralRule, string> = {
   two: "знака",
 };
 
-/** Prototype field paddings: 14px above and below the text of the textarea, which
- * is the `lg` step of Mantine's input padding scale rather than the `md` step it
- * pairs with a 16px font.
- *
- * `color` is not a deviation: Mantine's own error styling keeps `--input-color`,
- * so pinning the text colour keeps the typed material in the prototype's ink
- * even while the field reports an error. The placeholder is pinned the same way,
- * because the error mod also repaints it.
+/**
+ * Field colours. The geometry of the controls is in `AnalyzeForm.module.css`,
+ * which also carries the prototype's narrow-screen steps — a media query cannot
+ * be expressed in an inline style.
  */
 const FIELD_STYLES = {
   input: {
-    paddingBlock: "var(--mantine-spacing-lg)",
     color: "var(--mantine-color-text)",
     "--input-placeholder-color": "var(--mantine-color-placeholder)",
   },
@@ -554,6 +550,7 @@ export function AnalyzeForm() {
             }
             rows={2}
             resize="vertical"
+            classNames={{ input: `${formClasses.field} ${formClasses.titleField}` }}
             styles={titleInvalid ? INVALID_FIELD_STYLES : FIELD_STYLES}
             value={title}
             onChange={(e) => {
@@ -598,6 +595,7 @@ export function AnalyzeForm() {
             }
             rows={6}
             resize="vertical"
+            classNames={{ input: `${formClasses.field} ${formClasses.bodyField}` }}
             styles={bodyInvalid ? INVALID_FIELD_STYLES : FIELD_STYLES}
             value={body}
             onChange={(e) => {
@@ -666,7 +664,13 @@ export function AnalyzeForm() {
                 Отмена
               </Button>
             ) : null}
-            <Button type="submit" size="md" disabled={pending} loading={pending}>
+            <Button
+              className={formClasses.submit}
+              type="submit"
+              size="md"
+              disabled={pending}
+              loading={pending}
+            >
               {pending ? "Разбираем…" : "Разобрать"}
             </Button>
           </Group>

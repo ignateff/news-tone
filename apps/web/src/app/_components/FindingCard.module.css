@@ -95,10 +95,12 @@
   color: var(--mantine-color-anchor);
 }
 
-/* `.explanation`: the quote and the reason line up with the name and the row
-   closes with 21px of air. Mantine's own panel padding is not in the prototype. */
+/* `.explanation { margin-left: 54px; padding-bottom: 21px }`: the quote and the
+   reason line up with the name and the row closes with 21px of air. Mantine's
+   own panel padding is not in the prototype. */
 .card .content {
-  padding: 0 0 21px 54px;
+  margin-inline-start: 54px;
+  padding: 0 0 21px;
 }
 
 /* `blockquote`: 15px of quote on the wash, the mark before the words. */
@@ -136,14 +138,15 @@
 
 @media (max-width: 65.625em) {
   /* `.toggle { gap: 10px; font-size: 16px; min-height: 71px }` and a flush
-     explanation: the quote no longer has room for the 54px indent. */
+     explanation (`.explanation { margin-left: 0 }`): the quote no longer has
+     room for the 54px indent. */
   .card .control {
     min-height: 71px;
     gap: 10px;
     font-size: 16px;
   }
   .card .content {
-    padding-inline-start: 0;
+    margin-inline-start: 0;
   }
 }
 

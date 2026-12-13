@@ -454,8 +454,12 @@ test.describe("карточка исходной новости", () => {
     const light = await schemeColors(card);
     // The text never dissolves into the surface it sits on.
     expect(light.heading).not.toBe(light.cardBackground);
-    expect(light.heading).not.toBe(light.cardColor);
+    // The headline is the page's ink, inherited the way the prototype inherits it
+    // (`body { color: var(--ink) }`, nothing on `.source-copy h2`).
+    expect(light.heading).toBe(light.cardColor);
+    // …while the preview steps down to the secondary tone.
     expect(light.preview).not.toBe(light.cardBackground);
+    expect(light.preview).not.toBe(light.heading);
     // The tile is a tinted plate with an accent icon, not an invisible box.
     expect(light.tileBackground).not.toBe(light.cardBackground);
     expect(light.tileColor).not.toBe(light.tileBackground);
@@ -495,9 +499,13 @@ test.describe("карточка исходной новости", () => {
     expect(dark.pencilBorder).not.toBe(dark.pencilBackground);
     expect(dark.pencilBorder).not.toBe(dark.cardBackground);
 
-    // The expanded preview uses the same scheme-aware body tone as the heading.
+    // The expanded preview steps up from the dimmed tone to the body tone of the
+    // page (`--text` in the prototype: `.source.expanded p { color: var(--text) }`),
+    // which stays readable on the card in the dark scheme.
     await expandButton(page).click();
     const expanded = await preview.evaluate((element) => getComputedStyle(element).color);
-    expect(expanded).toBe(dark.heading);
+    expect(expanded).not.toBe(dark.preview);
+    expect(expanded).not.toBe(dark.cardBackground);
+    expect(expanded).not.toBe(dark.heading);
   });
 });

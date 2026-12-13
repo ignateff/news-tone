@@ -42,7 +42,15 @@ export function SourceCard({ title, body, onEdit, editButtonRef }: SourceCardPro
       </div>
       <div className={classes.copy}>
         {title === "" ? null : (
-          <Title order={2} className={classes.title}>
+          <Title
+            order={2}
+            className={classes.title}
+            /* The source headline is the one h2 the prototype sets looser than
+               the shared scale (`-0.018em` against `-0.032em`). The theme
+               emits its tracking as an inline style, which only the `style`
+               prop can overrule. */
+            style={{ letterSpacing: "-0.018em" }}
+          >
             {title}
           </Title>
         )}

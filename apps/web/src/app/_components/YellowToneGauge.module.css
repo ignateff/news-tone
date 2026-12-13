@@ -17,6 +17,10 @@
 
 .dial {
   width: 100%;
+  /* A block-level drawing: an inline one sits on the text baseline and adds its
+     descender (6px here) under the dial, which the prototype's card does not
+     carry. */
+  display: block;
   /* The ticks and the marker ring are drawn on the stroke edge, so the drawing
      may reach past the view box without being clipped. */
   overflow: visible;
@@ -280,6 +284,13 @@
   .legendDot {
     width: 8px;
     height: 8px;
+  }
+
+  /* The prototype steps the footnote back up to 13px under 720px and tightens
+     its block padding; the wider-screen step is 12px. */
+  .meta {
+    font-size: 13px;
+    padding: 12px 0;
   }
 }
 

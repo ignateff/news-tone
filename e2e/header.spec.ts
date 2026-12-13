@@ -142,8 +142,9 @@ test.describe("шапка приложения (KB-016)", () => {
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/");
 
-    // The prototype hides the guide label below 390px; the accessible name
-    // stays because it comes from `aria-label`, not from the visible text.
+    // The prototype hides the guide label and the divider at 720px and below;
+    // the accessible name stays because it comes from `aria-label`, not from the
+    // visible text.
     await expect(
       page.locator("header").getByText("Как это работает", { exact: true }),
     ).toBeHidden();

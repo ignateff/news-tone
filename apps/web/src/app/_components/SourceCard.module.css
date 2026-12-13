@@ -44,16 +44,16 @@
 
 .title {
   /*
-   * The prototype inherits `--ink` from `body`, but the page palette is still a
-   * static light one (`globals.css`), so an inherited colour would keep the dark
-   * ink on the card's dark surface. `--news-tone-text` is the scheme-aware bridge
-   * the header already uses (`#36445c` light, `#d9e0ef` dark).
+   * The prototype's headline inherits `--ink` from the page, which is now the
+   * scheme-aware document colour (`--mantine-color-text`), so the strongest tone
+   * of the palette stays on the material's own headline in both schemes. The
+   * prototype's `-0.018em` tracking is applied through the `style` prop in
+   * `SourceCard.tsx`: the theme emits heading tracking as an inline style.
    */
-  color: var(--news-tone-text);
+  color: var(--mantine-color-text);
   font-size: 17px;
   font-weight: 620;
   line-height: 1.4;
-  letter-spacing: -0.018em;
 }
 
 .body {
@@ -102,6 +102,14 @@
 [aria-expanded="true"] .chevron {
   transform: rotate(180deg);
   color: var(--mantine-color-anchor);
+}
+
+/* Prototype: 1050px — the card tightens to an even padding all round. */
+@media (max-width: 65.625em) {
+  .source {
+    padding: 18px;
+    gap: 14px;
+  }
 }
 
 /* Prototype: 830px — a tighter gap under the card, a smaller headline. */

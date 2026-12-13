@@ -317,6 +317,10 @@ export const theme = createTheme({
           alignItems: "flex-start",
           color: "var(--mantine-color-text)",
           overflowWrap: "anywhere",
+          /* Mantine squares the two start corners to make room for its accent
+             bar; without the bar the quote is a plain wash with four equal
+             corners, as in the prototype. */
+          borderRadius: "var(--bq-radius)",
         },
         icon: {
           position: "static",
@@ -332,6 +336,13 @@ export const theme = createTheme({
     },
     Card: {
       defaultProps: { withBorder: true, radius: "round", shadow: "panel", padding: "lg" },
+      /*
+       * Mantine declares the paper hairline on the element itself, taking grey
+       * step 3 in the light scheme — one step lighter than the prototype's
+       * `--border`. The dark scheme happens to land on the prototype's step
+       * already, so both point at the border token through the default one.
+       */
+      vars: () => ({ root: { "--paper-border-color": "var(--mantine-color-default-border)" } }),
     },
     Container: {
       /** `lg` is 71.25rem (1140px), the prototype's `.wrap` width. */
@@ -348,6 +359,8 @@ export const theme = createTheme({
     },
     Paper: {
       defaultProps: { withBorder: true, radius: "round", shadow: "panel" },
+      /* See `Card` above: the same hairline token. */
+      vars: () => ({ root: { "--paper-border-color": "var(--mantine-color-default-border)" } }),
     },
     Textarea: {
       defaultProps: { radius: "md" },
@@ -418,6 +431,14 @@ function badgeVariables(scheme: "light" | "dark"): Record<string, string> {
  * - `--news-tone-text` is the prototype's secondary body tone (`--text`,
  *   `#36445c` in light, `#d9e0ef` in dark); Mantine's `--mantine-color-text`
  *   points at `--ink` instead, so header controls use this variable.
+ * - `--news-tone-bg` / `--news-tone-ink` are the prototype's page pair
+ *   (`--bg` + `--ink`). Mantine's `--mantine-color-body` is white in the light
+ *   scheme, while the prototype tints the page one step away from the cards, so
+ *   the document paints itself from these two variables instead.
+ * - `--mantine-color-body` itself is re-pointed at the paper token: the ramps
+ *   spend their `body` slot on the page colour, which would paint every card,
+ *   input and dialog in the page's own tone. The prototype keeps surfaces one
+ *   step lighter than the page (`--paper` against `--bg`) in both schemes.
  * - `--news-tone-level-<level>-badge-text` / `-badge-bg` are the verdict badge
  *   pairs from `levelBadgeTokens`.
  * - `--news-tone-quote` is the prototype's `--quote` wash (`#f3f7ff` in light,
@@ -436,12 +457,18 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: {
     "--news-tone-text": lightTokens.text,
+    "--news-tone-bg": lightTokens.bg,
+    "--news-tone-ink": lightTokens.ink,
+    "--mantine-color-body": lightTokens.paper,
     "--news-tone-quote": lightTokens.quote,
     "--news-tone-count-bg": lightTokens.accentPale,
     ...badgeVariables("light"),
   },
   dark: {
     "--news-tone-text": darkTokens.text,
+    "--news-tone-bg": darkTokens.bg,
+    "--news-tone-ink": darkTokens.ink,
+    "--mantine-color-body": darkTokens.paper,
     "--news-tone-quote": darkTokens.quote,
     "--news-tone-count-bg": darkTokens.accentPale,
     ...badgeVariables("dark"),
